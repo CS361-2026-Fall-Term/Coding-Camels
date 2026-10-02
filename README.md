@@ -2,4 +2,4 @@
 repository for the coding camels group
 
 Team Members:
-  Jackson Fischer, Ella Burkle
+  Jackson Fischer, Ella Burkle, Lauren Edwardsen
