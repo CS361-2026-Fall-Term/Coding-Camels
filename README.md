@@ -2,4 +2,5 @@
 repository for the coding camels group
 
 Team Members:
-  Jackson Fischer, Gabriel Alupoaei
+<<<<<<< HEAD
+  Jackson Fischer, Ella Burkle, Gabriel Alupoaei,
