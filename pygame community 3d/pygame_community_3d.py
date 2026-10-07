@@ -38,7 +38,7 @@ def main():
     # points, triangles, texture_uv, texture_map, textured =  read_obj('obj models/cottage_obj.obj')
     # texture = pg.surfarray.array3d(pg.image.load('obj models/cottage_diffuse.png'))
 
-    points, triangles, texture_uv, texture_map, textured =  read_obj('pygame/obj models/landscape.obj')
+    points, triangles, texture_uv, texture_map, textured =  read_obj('pygame community 3d/objs/landscape.obj')
     #texture = pg.surfarray.array3d(pg.image.load('obj models/ah64.png'))
 
     camera = np.asarray([13, 0.5, 2, 3.3, 0])
