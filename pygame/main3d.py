@@ -82,6 +82,7 @@ def play(data):
     print(data['ROTATION'])
 
     drone.rotation = (0, data['ROTATION'], 0)
+    fps_font = pygame.font.Font(None, 28)
 
     while True:
         drone.position += (0, data['SPEED'] * 0.01, 0)
@@ -163,6 +164,9 @@ def play(data):
         Environment.rotation += (0.1, 0, 0) # Rotate the Environment
         surface.render() # Render the surface to display the newest updates
         SCREEN.blit(surface, (0, 0))
+        fps_text = fps_font.render(f"FPS: {clock.get_fps():.0f}", True, WHITE)
+        fps_rect = fps_text.get_rect(topright=(SCREEN.get_width() - 10, 10))
+        SCREEN.blit(fps_text, fps_rect)
         pygame.display.update()
         clock.tick(60) # 60 FPS
 
