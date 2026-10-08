@@ -1,7 +1,6 @@
 # Basic model loading and rendering
 
 import math
-
 import pygame
 import pygame3d
 import sys
