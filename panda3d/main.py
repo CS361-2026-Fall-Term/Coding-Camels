@@ -24,13 +24,16 @@ class MyApp(ShowBase):
 
 
         # Now you can load your .obj file directly (using Unix paths)
-        self.my_model = self.loader.loadModel("objs/landscape.obj")
+        self.my_model = self.loader.loadModel("objs/rw.obj")
         self.my_model.setTwoSided(True)
         self.my_model.reparentTo(self.render)
         self.my_model.setPos(0, 0, 0)   # Move it 30 units in front of the camera
+        self.my_model.setHpr(0, 180, 0)
         self.my_model.setScale(1.0) 
+        self.my_model.reparent_to(self.render)
 
-        self.cam.setPos(0, -10, 0)
+        self.cam.setPos(0, -50, 0)
+        #base.camLens.set_fov(60) 
 
 app = MyApp()
 app.run()
