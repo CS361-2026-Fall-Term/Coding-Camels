@@ -31,12 +31,12 @@ surface = pygame3d.Surface3D((SCREEN_WIDTH, SCREEN_HEIGHT))
 surface.background_color = (145, 216, 255) # Sky blue
 
 # Loading a model
-Environment = surface.load_mesh('objs/landscape.obj')
-Environment.position = (0, 20, -2)
-Environment.rotation = (0, 90, 90)
+Environment = surface.load_mesh('objs/rw.obj')
+Environment.position = (0, 30, -20)
+#Environment.rotation = (0, 90, 90)
 
 drone = surface.load_mesh('objs/cube.obj')
-drone.position = (0, 20, -2)
+drone.position = (0, 30, -2)
 
 
 # Add a light
