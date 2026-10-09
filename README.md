@@ -11,7 +11,8 @@ This is the repository for the Coding Camels. We are all students in CS 361 duri
   - Adam Awad (GitHub: @adamawaadd)
 
 ### Team Roles:
-  - **Backlog Coder:** Rick Fukunaga & Andrew Fulton
+  - **Backlog Coder:** Rick Fukunaga
+  - **Project Support:** Andrew Fulton
   - **Code Managers:** Adam Awad & Gabriel Alupoaei
   - **Communications Manager:** Lauren Edwardsen
   - **Research Lead:** Jackson Fischer
