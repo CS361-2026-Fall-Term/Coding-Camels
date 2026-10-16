@@ -1,7 +1,7 @@
 ---
 name: GitHub Issue (General)
 about: Based on course recommendation
-title: PBI-
+title: ''
 labels: ''
 assignees: ''
 
