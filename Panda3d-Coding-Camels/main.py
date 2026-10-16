@@ -1,7 +1,7 @@
 # blah blah blah panda3d
 
 from direct.showbase.ShowBase import ShowBase
-from panda3d.core import ShaderTerrainMesh, Vec3, TextNode, AmbientLight, DirectionalLight
+from panda3d.core import ShaderTerrainMesh, Vec3, Vec4, TextNode, AmbientLight, DirectionalLight, Material
 from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from drone import Drone, DroneLabel
@@ -38,13 +38,13 @@ class main(ShowBase):
         # Initialize the showbase
         ShowBase.__init__(self)
         alight = AmbientLight('alight')
-        alight.setColor((0.5, 0.5, 0.5, 1))
+        alight.setColor((0.6, 0.6, 0.6, 1))
         alnp = self.render.attachNewNode(alight)
         self.render.setLight(alnp)
 
         # Create a directional light (acts like the sun)
         dlight = DirectionalLight('dlight')
-        dlight.setColor((0.8, 0.8, 0.8, 1))
+        dlight.setColor((0.4, 0.4, 0.4, 1))
         dlnp = self.render.attachNewNode(dlight)
         dlnp.setHpr(0, -60, 0) # Angle the light down
         self.render.setLight(dlnp)
@@ -54,6 +54,15 @@ class main(ShowBase):
 
         self.my_model = self.loader.loadModel("assets/rw.obj")
         self.my_model.setTwoSided(True)
+        terrain = self.my_model.find("**/terrain")
+        if terrain.isEmpty():
+            raise RuntimeError("Could not find the terrain node in assets/rw.obj")
+        terrain_material = Material()
+        terrain_material.setAmbient(Vec4(0.12, 0.28, 0.10, 1))
+        terrain_material.setDiffuse(Vec4(0.12, 0.28, 0.10, 1))
+        terrain_material.setSpecular(Vec4(0, 0, 0, 1))
+        terrain_material.setShininess(0)
+        terrain.setMaterial(terrain_material, 1)
         self.my_model.reparentTo(self.render)
         self.my_model.setPos(0, 0, -1 * ELEVATION_OFFSET)  
         self.my_model.setHpr(0, 90, 0)
