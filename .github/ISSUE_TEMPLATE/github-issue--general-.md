@@ -11,14 +11,18 @@ assignees: ''
 
 
 ### Tasks
-- [] 
-- [] 
-- [] 
+- [ ] Item1
+- [ ] Item2
+- [ ] Item3
 
 ### Acceptance Criteria
-- 
+-
+-
+-
 
 ### Definition of Done
+-
+-
 -
 
 ### Additional Information
