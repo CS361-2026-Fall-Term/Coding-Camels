@@ -5,6 +5,7 @@ from panda3d.core import ShaderTerrainMesh, Vec3, TextNode, AmbientLight, Direct
 from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from drone import Drone, DroneLabel
+from minimap import Minimap
 import math
 
 
@@ -27,7 +28,7 @@ ELEVATION_OFFSET = 80.0
 
 
 
-
+#Lauren - add new showbase for new window? how to connect to existing showbase?
 
 class main(ShowBase):
     def __init__(self):
@@ -71,8 +72,11 @@ class main(ShowBase):
         self.terrain_node = ShaderTerrainMesh()
 
 
-
-
+        # Construct Minimap (birds-eye-view of the entire map)
+        self.minimap = Minimap(self)   #try to pass groundObj reference to set view angle???
+            # !Need to re-write camera movement to only affect drone camera (on z-axis)!
+        #name drone camera (differentiates minimap and drone cameras)
+        self.droneCamera = self.camera
 
 
 
@@ -219,10 +223,10 @@ class main(ShowBase):
         target_pos = self.drone.node.getPos()
 
         # Set new camera position orbiting target
-        self.camera.setPos(target_pos + Vec3(cam_y, cam_x, cam_z))
+        self.droneCamera.setPos(target_pos + Vec3(cam_y, cam_x, cam_z))
 
         # Always keep the camera locked onto the drone node
-        self.camera.lookAt(self.drone.node)
+        self.droneCamera.lookAt(self.drone.node)
 
         return task.cont if task else None
 
