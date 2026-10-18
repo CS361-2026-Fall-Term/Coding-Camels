@@ -89,7 +89,7 @@ class Drone:
 class DroneLabel:
     """A text label that floats next to a node and faces the camera."""
 
-    OFFSET = Vec3(0, 0, 15)   # how far above the drone to sit
+    OFFSET = Vec3(0, 0, 2)   # how far above the drone to sit
 
     def __init__(self, parent, target):
         self.target = target                       # a NodePath
@@ -99,7 +99,7 @@ class DroneLabel:
         self.node.setTextColor(1, 1, 1, 1)
 
         self.np = parent.attach_new_node(self.node)
-        self.np.setScale(8)                        # tune to taste
+        self.np.setScale(2)                        # tune to taste
         self.np.setBillboardPointEye()             # always face the camera
         self.np.setLightOff()
         self.np.setBin("fixed", 100)               # draw on top of the sphere
