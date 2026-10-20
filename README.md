@@ -20,7 +20,7 @@ Run main.py inside of the Panda3d-Coding-Camels directory.
 
 Some Linux distributions require a virtual environment to install packages with `pip`.
 
-Set up a virtual environment:
+Set up a virtual environment inside cloned repository:
 
 ```bash
 python -m venv .venv
