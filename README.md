@@ -30,7 +30,7 @@ Set up a virtual environment inside the cloned repository:
 python -m venv .venv
 ```
 
-This will create a virtual environment directory (.venv/). 
+This will create a virtual environment directory `.venv/`. 
 
 Activate the environment:
 
