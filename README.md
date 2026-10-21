@@ -1,6 +1,10 @@
 # Coding-Camels
 This is the repository for the Coding Camels. We are all students in CS 361 during Fall Term 2026 at Oregon State University. We were tasked to create an autonomous search and rescue drone simulation that can handle user input (in the form of adjustments to the search).
 
+## Product Goal
+
+## User Scenario
+
 ## Installation Instructions
 Use the following command to install Panda3D:
 
@@ -20,7 +24,7 @@ Run main.py inside of the Panda3d-Coding-Camels directory.
 
 Some Linux distributions require a virtual environment to install packages with `pip`.
 
-Set up a virtual environment inside cloned repository:
+Set up a virtual environment inside the cloned repository:
 
 ```bash
 python -m venv .venv
@@ -47,7 +51,7 @@ It can also be manually deactivated with
 deactivate
 ```
 
-## Team Members:
+## Team Members
   - Jackson Fischer (GitHub: @Fischeey)
   - Ella Burkle (GitHub: @burkleel)
   - Gabriel Alupoaei (GitHub: @CrabCakes12345)
@@ -56,7 +60,7 @@ deactivate
   - Andrew Fulton (GitHub: @fultonan)
   - Adam Awad (GitHub: @adamawaadd)
 
-## Team Roles:
+## Team Roles
   - **Backlog Coder:** Rick Fukunaga
   - **Project Support:** Andrew Fulton
   - **Code Managers:** Adam Awad & Gabriel Alupoaei
