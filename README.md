@@ -2,6 +2,7 @@
 This is the repository for the Coding Camels. We are all students in CS 361 during Fall Term 2026 at Oregon State University. We were tasked to create an autonomous search and rescue drone simulation that can handle user input (in the form of adjustments to the search).
 
 ## Product Goal
+Our system shall provide a search and rescue simulation where a drone moves through the 3d environment searching for a missing person. The user of the system shall be able to provide input to the drone in order to aid in the search. The system will show the user information about the environment the drone is in during the run. Our program will end when the drone successfully finds the missing person. 
 
 ## User Scenario
 
