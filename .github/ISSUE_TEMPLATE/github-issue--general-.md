@@ -25,7 +25,9 @@ assignees: ''
 - The implementation is up to date with the main branch (at the time of a PR)
 - Relevant tests (to ensure the feature works) have been enacted and passed
 - The code is modular and has limited dependencies on other functions
-- Relevant documentation has been updated in the form of a detailed PR and teams message
-- Evidence of successful completion is available in the PR/teams message
+- Relevant documentation has been updated in the form of a detailed PR and Teams message
+- Evidence of successful completion is available in the PR/Teams message
+- Functions/complicated code have comments to explain the code's function
+- PR is approved by a Code Manager
 
 ### Additional Information
