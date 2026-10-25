@@ -5,6 +5,12 @@ This is the repository for the Coding Camels. We are all students in CS 361 duri
 Our system shall provide a search and rescue simulation where a drone moves through the 3d environment searching for a missing person. The user of the system shall be able to provide input to the drone in order to aid in the search. The system will show the user information about the environment the drone is in during the run. Our program will end when the drone successfully finds the missing person. 
 
 ## User Information
+### Primary Users
+
+Firefighters/Forest - Find lost/scared people or analyze damage caused by fires and other natural disasters
+Police Department - Finding lost/scared /missing/wanted people
+Military/Coast guard - Find a soldier that is lost and cut off from communications. OR find high-value enemy combatant or information about the environment.
+
 
 ### User Requirements
 
