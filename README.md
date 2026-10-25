@@ -7,9 +7,9 @@ Our system shall provide a search and rescue simulation where a drone moves thro
 ## User Information
 ### Primary Users
 
-Firefighters/Forest - Find lost/scared people or analyze damage caused by fires and other natural disasters
-Police Department - Finding lost/scared /missing/wanted people
-Military/Coast guard - Find a soldier that is lost and cut off from communications. OR find high-value enemy combatant or information about the environment.
+ - Firefighters/Forest - Find lost/scared people or analyze damage caused by fires and other natural disasters
+ - Police Department - Finding lost/scared /missing/wanted people
+ - Military/Coast guard - Find a soldier that is lost and cut off from communications. OR find high-value enemy combatant or information about the environment.
 
 
 ### User Requirements
