@@ -1,5 +1,10 @@
 from direct.showbase.ShowBase import ShowBase
-from panda3d.core import ShaderTerrainMesh, Vec3, Vec4, TextNode, AmbientLight, DirectionalLight, Material, Point3
+from panda3d.core import (
+ShaderTerrainMesh, Vec3, Vec4, 
+TextNode, AmbientLight, DirectionalLight, 
+Material, Point3, CollisionNode, CollisionRay,
+CollisionTraverser, CollisionHandlerQueue,
+)
 from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from drone import Drone, DroneLabel
@@ -11,16 +16,24 @@ from panda3d.core import loadPrcFileData
 loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
 
+
 STARTING_POSITION = [0, 30, 10]
 DESTINATION_POSITION = [0, 0, 0]
 SPEED = 2.0
 ELEVATION_OFFSET = 80.0
+
+
+PERSON_X_POSITION = 10
+PERSON_Y_POSITION = -22
+
 
 #Lauren - add new showbase for new window? how to connect to existing showbase?
 
 class main(ShowBase):
     def __init__(self):
         ShowBase.__init__(self)
+
+
         alight = AmbientLight('alight')
         alight.setColor((0.6, 0.6, 0.6, 1))
         alnp = self.render.attachNewNode(alight)
@@ -34,9 +47,10 @@ class main(ShowBase):
         self.setBackgroundColor((0.569, 0.847, 1.0, 1))
 
         self.drone_is_done = False
-        self.my_model = self.loader.loadModel("assets/rw.obj")
-        self.my_model.setTwoSided(True)
-        terrain = self.my_model.find("**/terrain")
+
+        self.terrainModel = self.loader.loadModel("assets/rw.obj")
+        self.terrainModel.setTwoSided(True)
+        terrain = self.terrainModel.find("**/terrain")
         if terrain.isEmpty():
             raise RuntimeError("Could not find the terrain node in assets/rw.obj")
         terrain_material = Material()
@@ -45,11 +59,79 @@ class main(ShowBase):
         terrain_material.setSpecular(Vec4(0, 0, 0, 1))
         terrain_material.setShininess(0)
         terrain.setMaterial(terrain_material, 1)
-        self.my_model.reparentTo(self.render)
-        self.my_model.setPos(0, 0, -1 * ELEVATION_OFFSET)
-        self.my_model.setHpr(0, 90, 0)
-        self.my_model.setScale(5.0)
-        self.my_model.reparent_to(self.render)
+        self.terrainModel.reparentTo(self.render)
+        self.terrainModel.setPos(0, 0, -1 * ELEVATION_OFFSET)
+        self.terrainModel.setHpr(0, 90, 0)
+        self.terrainModel.setScale(5.0)
+        self.terrainModel.reparent_to(self.render)
+
+
+
+
+#------------------------------------------------------------------------------------------------------------------------------------
+#everything between these lines is an example of a collision system using panda3d's native collisions, it creates a new collision ray and a collision mask for the terrain
+#------------------------------------------------------------------------------------------------------------------------------------
+        terrain.set_collide_mask(CollisionNode.get_default_collide_mask())
+        my_traverser = CollisionTraverser()
+        my_queue = CollisionHandlerQueue()
+
+        # Setup the ray node and attach it to render (do this once during init)
+        ray_node = CollisionNode("z_picker_ray")
+        ray_solid = CollisionRay()
+        ray_node.add_solid(ray_solid)
+        ray_np = self.render.attach_new_node(ray_node)
+
+        # Register the ray with the traverser
+        my_traverser.add_collider(ray_np, my_queue)
+
+
+        #  Function to query the Z coordinate at any given X and Y
+        def get_z_height(x, y ):
+            # Position the ray high above the target coordinates, pointing straight down
+            ray_solid.set_origin(Point3(x, y, 1000.0))
+            ray_solid.set_direction(Vec3(0, 0, -1))
+
+            # Run the collision test against the scene
+            my_traverser.traverse(self.render)
+            print("run try colide")
+            if my_queue.get_num_entries() > 0:
+                # Sort so the highest surface hit is first
+                print("collide")
+                my_queue.sort_entries()
+                entry = my_queue.get_entry(0)
+
+                # Extract the exact 3D point of impact relative to world space
+                hit_point = entry.get_surface_point(self.render)
+
+                # Return the Z coordinate
+                return hit_point.get_z()
+
+            # Return None if the ray missed the object entirely
+            return 0
+    #------------------------------------------------------------------------------------------------------------------------------------
+    #
+    #------------------------------------------------------------------------------------------------------------------------------------
+        self.personModel = self.loader.loadModel("assets/CodingCamelsHumanSitting.obj")
+        self.personModel.setTwoSided(True)
+        person = self.personModel.find("**/human")
+        if person.isEmpty():
+            raise RuntimeError("Could not find the terrain node in assets/rw.obj")
+        person_material = Material()
+        person_material.setShininess(0)
+        
+        # FORCE THE MATERIAL TO BE PURE VIBRANT BLUE (Red=0, Green=0, Blue=1, Alpha=1)
+        person_material.setDiffuse((0.0, 0.0, 1.0, 1.0))
+        person_material.setAmbient((0.0, 0.0, 0.5, 1.0)) # Darker blue shadow backing
+        
+        person.setMaterial(person_material, 1)
+        self.personModel.reparentTo(self.render)
+        self.personModel.setPos(PERSON_X_POSITION, PERSON_Y_POSITION, get_z_height(PERSON_X_POSITION,PERSON_Y_POSITION))
+        self.personModel.setHpr(0, 90, 0)
+        self.personModel.setScale(5.0)
+        self.personModel.reparent_to(self.render)
+
+
+
         self.camLens.set_fov(90)
         self.camLens.set_near_far(0.1, 50000)
         self.disableMouse()

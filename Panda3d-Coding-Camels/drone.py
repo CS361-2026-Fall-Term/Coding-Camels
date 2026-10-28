@@ -62,10 +62,8 @@ class Drone:
 
         # 4. Handle vertical movement directly on self.altitude
         if self._keys["up"]:
-            print("up pressed")
             new_z += self.ALTITUDE_SPEED * dt
         if self._keys["down"]:
-            print("down pressed")
             new_z -= self.ALTITUDE_SPEED * dt
 
 
