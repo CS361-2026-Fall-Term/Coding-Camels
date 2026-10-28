@@ -11,6 +11,7 @@ from drone import Drone, DroneLabel
 from minimap import Minimap
 from lidar import LidarController
 import math
+import random
 
 from panda3d.core import loadPrcFileData
 loadPrcFileData("", "model-cache-dir")
@@ -23,8 +24,8 @@ SPEED = 2.0
 ELEVATION_OFFSET = 80.0
 
 
-PERSON_X_POSITION = 10
-PERSON_Y_POSITION = -22
+PERSON_X_POSITION = random.randint(-200, 200)
+PERSON_Y_POSITION = random.randint(-200, 200)
 
 
 #Lauren - add new showbase for new window? how to connect to existing showbase?
@@ -93,10 +94,10 @@ class main(ShowBase):
 
             # Run the collision test against the scene
             my_traverser.traverse(self.render)
-            print("run try colide")
+            
             if my_queue.get_num_entries() > 0:
                 # Sort so the highest surface hit is first
-                print("collide")
+                print("collision detected for the z coordinate for the person position")
                 my_queue.sort_entries()
                 entry = my_queue.get_entry(0)
 
@@ -125,11 +126,12 @@ class main(ShowBase):
         
         person.setMaterial(person_material, 1)
         self.personModel.reparentTo(self.render)
-        self.personModel.setPos(PERSON_X_POSITION, PERSON_Y_POSITION, get_z_height(PERSON_X_POSITION,PERSON_Y_POSITION))
+        PERSON_Z_POSITION = get_z_height(PERSON_X_POSITION,PERSON_Y_POSITION)
+        self.personModel.setPos(PERSON_X_POSITION, PERSON_Y_POSITION, PERSON_Z_POSITION)
         self.personModel.setHpr(0, 90, 0)
         self.personModel.setScale(5.0)
         self.personModel.reparent_to(self.render)
-
+        print("THE PERSON MODEL IS AT LOCATION: "+ str(PERSON_X_POSITION) +", " + str(PERSON_Y_POSITION)+", " + str(PERSON_Z_POSITION))
 
 
         self.camLens.set_fov(90)
