@@ -244,9 +244,13 @@ class main(ShowBase):
         if self.lidar.active:
             self.lidar.update_flight(dt)
         else:
+            # The Drone class automatically picks manual input OR auto-cruising here
             self.drone.update(dt, DESTINATION_POSITION, SPEED)
 
-        if not self.lidar.active:
+        is_user_controlling = any(self.drone._keys.values())
+
+
+        if not self.lidar.active and not is_user_controlling:
             drone_pos = self.drone.node.getPos()
             destination = Point3(*DESTINATION_POSITION)
             distance = (drone_pos - destination).length()
