@@ -69,9 +69,10 @@ class main(ShowBase):
 
 
 
-#------------------------------------------------------------------------------------------------------------------------------------
-#everything between these lines is an example of a collision system using panda3d's native collisions, it creates a new collision ray and a collision mask for the terrain
-#------------------------------------------------------------------------------------------------------------------------------------
+        #------------------------------------------------------------------------------------------------------------------------------------
+        #everything between these lines is an example of a collision system using panda3d's native collisions, it creates a new collision ray and a collision mask for the terrain
+        #------------------------------------------------------------------------------------------------------------------------------------
+        
         terrain.set_collide_mask(CollisionNode.get_default_collide_mask())
         my_traverser = CollisionTraverser()
         my_queue = CollisionHandlerQueue()
