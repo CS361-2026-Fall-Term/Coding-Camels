@@ -1,7 +1,7 @@
 ---
 name: GitHub Issue (General)
 about: Based on course recommendation
-title: ''
+title: "(PBI-#) <verb> <thing to be verbed>"
 labels: ''
 assignees: ''
 
