@@ -23,69 +23,48 @@ Our system shall provide a search and rescue simulation where a drone moves thro
  - Military/Coast guard - Find a soldier that is lost and cut off from communications. OR find high-value enemy combatant or information about the environment.
 
 
-### User Requirements
+Functional Requirements:
+There shall be a missing person, drone, and drone operator
+There shall be an environment that features terrain, obstacles, a missing person and a drone
+The drone shall move autonomously based on choices and commands from the operator
+The drone shall be able to detect once it can see the missing person and relay this information to the operator 
+The operator shall receive information about the current state of the drone and the simulation beyond a simple visual.
+The drone shall be able to navigate based on a search algorithm to locate the missing person
+The drone shall be able to automatically avoid obstacles using LIDAR
 
-- The program shall successfully run from start to finish executing the primary functions. It must load the environment and objects, have the drone navigate to the desired location, have the drone execute a search pattern, and have the drone detect the missing person
-- The program shall provide understandable and clear information to the user
-- The program shall incorporate user controls to assist the drones navigation capabilities
+Non-Functional Requirements:
+The environment obstacles shall be clearly identified as their respective objects
+The simulated drone shall clearly be identified as a drone to the operator.
+The person shall be identifiable for the operator
+The simulation shall run smoothly at minimum 30 frames per second under normal load
+The operator shall be able to easily understand the interface and controls
+The operator shall be able to configure several aspects of the simulation.
 
-### Functional Requirements
+Product Goal:
+Our system shall provide a search and rescue simulation where a drone moves through the 3d environment searching for a missing person. The user of the system shall be able to provide input to the drone in order to aid in the search. The system will show the user information about the environment the drone is in during the run. Our program will end when the drone successfully finds the missing person.
 
-- There shall be an environment that features terrain, obstacles, a missing person and a drone
-- The drone shall move autonomously based on choices and commands from the operator
-- The drone shall be able to detect once it can see the missing person and relay this information to the operator
-- The operator shall receive information about the current state of the drone and the simulation beyond a simple visual
-- The drone shall be able to navigate based on a search algorithm to locate the missing person
-- The drone shall be able to automatically avoid obstacles
+User Scenario:
 
-### Non-Functional Requirements
+1. Scenario Overview
+A person has been reported missing in Corvallis. A search-and-rescue operator, Hubert Humphrey, is responsible for organizing a drone search mission. Hubert uses a search and rescue program to enable autonomous drone search missions in a simulated environment representing Corvallis.
 
-- The environment obstacles shall be clearly identified as their respective objects
-- The simulated drone shall clearly be identified as a drone to the operator
-- The person shall be identifiable for the operator
-- The simulation shall run smoothly at minimum 30 frames per second under normal load
-- The operator shall be able to easily understand the interface and controls
-- The operator shall be able to configure several aspects of the simulation
+The objective of the software is to allow users to configure different test scenarios using random, real world mapping of Corvallis and allow users to adjust the missing person’s last-known location, age/mobility, and the time since they went missing. The simulation will also help users to test different types of search strategies and operator interventions.
 
-### User Scenario
+2. Creating and Configuring a Search Scenario
+Hubert launches the program. He enters the last known position (LKP), time since they went missing, age, and mobility on the home menu. The operator chooses to activate the tutorial on the simulation’s launch. The program then loads the simulation of that location with a missing person hidden in the map and the drone placed at the missing person’s last known location.
 
-**1. Scenario Overview**
+3. Following tutorials for user controls
+Once the environment has loaded, the simulation pauses. Hubert is prompted with multiple pop-ups that describe the functionality of the simulation. Hubert learns the keybinds to manually control the drone, how he can interact with the mini-map to focus the auto-navigation, how to input a new LKP, and a description of the information displayed. Hubert reads this information and then closes the tutorial. The simulation begins.
 
-A person has been reported missing in Corvallis. A search-and-rescue operator is responsible for organizing a drone search mission. The operator uses a Panda3D program that supports the simulation of autonomous drone search missions in an informed environment representing Corvallis.
+4. Identifying the Potential Search Area
+Hubert can change the LKP of the missing person if there is additional information. If Hubert decides to do this, the drone will navigate to the new LKP and then recompute the probability map.
 
-The objective of the software is to allow users to configure different test scenarios (using real world representations of Corvallis) and provide human guidance to the drone. The simulation will also help users to test different types of search strategies and operator interventions.
+5. Obstacle Avoidance and Environment Features
+When manually moving the drone, Hubert accidentally drives the drone into a tree and the drone stops just before it hits the tree. Hubert becomes confused and presses the button again to test the drone and it maintains its distance from the tree.
 
-**2. Creating and Configuring a Search Scenario**
+6. Considering the Drone's Ability to Detect the Missing Person
+Once the drone detects the missing person, the simulation ends and alerts Hubert, who closes the program.
 
-Before starting a search mission, the operator will have the ability to control several aspects of the simulation such as choosing the search area via a selection of multiple maps, starting location, or drone attributes. These choices will be in a menu that will appear when the program runs, before the drone and environment are loaded.
-
-**4. Multiple Detailed Realistic Environments**
-
-The maps available to the user for selection should be detailed and realistic, featuring roads, buildings, and trees to make the simulation more realistic. These maps will be modified 3d models of real world terrain data captured from satellite imagery.
-
-**5. Guidance tutorials for user controls**
-
-Users will need guidance on how to operate the simulation to the desired effect, this will be accomplished through text guides on how to operate the drone and how to understand the simulation.
-
-**6. User Controls**
-
-As the search mission is active, the operator will need to be able to change the drones positioning and destination manually if desired. These controls need to be easy to understand and use for the user.
-
-**7. Identifying the Potential Search Area**
-
-While a search mission is active, the drone shall identify an area where the target might be with a high probability and will navigate to and search in it. It will also check to see if an area has already been searched. It will track the probability that a target is within a certain area.
-
-**8. Obstacle Avoidance and Environment Features** 
-
-When moving, the drone shall navigate an environment with many obstacles and avoid anything that could hit it, whether that may be an obstacle on the terrain or the terrain itself, as well as search for the target that could be hidden in some of the obstacles. 
-
-**9. Considering the Drone's Ability to Detect the Missing Person** 
-
-The search drone must have the capability to detect once it reaches the missing person it is searching for. This will be accomplished by detecting the object collision between the object standing in for the person and an invisible object beneath the drone.
-
-**10. Search Algorithm** 
-
-In order for the drone to locate the missing person it is required to automatically search an area based on a search algorithm that must be pre-programmed into the simulation so that the drone navigates in a way that is predictable and covers the entire search area.
 
 
 ---
