@@ -68,6 +68,7 @@ v. Obstacle Avoidance and Environment Features
 When manually moving the drone, Hubert accidentally drives the drone into a tree and the drone stops just before it hits the tree. Hubert becomes confused and presses the button again to test the drone and it maintains its distance from the tree.
 
 vi. Considering the Drone's Ability to Detect the Missing Person
+
 Once the drone detects the missing person, the simulation ends and alerts Hubert, who closes the program.
 
 
