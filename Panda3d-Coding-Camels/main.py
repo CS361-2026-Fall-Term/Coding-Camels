@@ -1,15 +1,16 @@
 from direct.showbase.ShowBase import ShowBase
 from panda3d.core import (
-ShaderTerrainMesh, Vec3, Vec4, 
-TextNode, AmbientLight, DirectionalLight, 
-Material, Point3, CollisionNode, CollisionRay,
-CollisionTraverser, CollisionHandlerQueue,
+    ShaderTerrainMesh, Vec3, Vec4,
+    TextNode, AmbientLight, DirectionalLight,
+    Material, Point3, CollisionNode, CollisionRay,
+    CollisionTraverser, CollisionHandlerQueue
 )
 from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from drone import Drone, DroneLabel
 from minimap import Minimap
 from lidar import LidarController
+from obstacles import ObstacleManager
 import math
 import random
 
@@ -51,6 +52,10 @@ class main(ShowBase):
 
         self.terrainModel = self.loader.loadModel("assets/rw.obj")
         self.terrainModel.setTwoSided(True)
+
+        # Tag the terrain so other systems can identify it.
+        self.terrainModel.setTag("object_type", "terrain")
+
         terrain = self.terrainModel.find("**/terrain")
         if terrain.isEmpty():
             raise RuntimeError("Could not find the terrain node in assets/rw.obj")
@@ -66,13 +71,13 @@ class main(ShowBase):
         self.terrainModel.setScale(5.0)
         self.terrainModel.reparent_to(self.render)
 
+        # ------------------------------------------------------------------
+        # TERRAIN HEIGHT COLLISION EXAMPLE
+        #
+        # This is the existing Panda3D collision-ray example.
+        # It is separate from the LIDAR sensing system.
+        # ------------------------------------------------------------------
 
-
-
-        #------------------------------------------------------------------------------------------------------------------------------------
-        #everything between these lines is an example of a collision system using panda3d's native collisions, it creates a new collision ray and a collision mask for the terrain
-        #------------------------------------------------------------------------------------------------------------------------------------
-        
         terrain.set_collide_mask(CollisionNode.get_default_collide_mask())
         my_traverser = CollisionTraverser()
         my_queue = CollisionHandlerQueue()
@@ -86,16 +91,15 @@ class main(ShowBase):
         # Register the ray with the traverser
         my_traverser.add_collider(ray_np, my_queue)
 
-
         #  Function to query the Z coordinate at any given X and Y
-        def get_z_height(x, y ):
+        def get_z_height(x, y):
             # Position the ray high above the target coordinates, pointing straight down
             ray_solid.set_origin(Point3(x, y, 1000.0))
             ray_solid.set_direction(Vec3(0, 0, -1))
 
             # Run the collision test against the scene
             my_traverser.traverse(self.render)
-            
+
             if my_queue.get_num_entries() > 0:
                 # Sort so the highest surface hit is first
                 print("collision detected for the z coordinate for the person position")
@@ -110,11 +114,18 @@ class main(ShowBase):
 
             # Return None if the ray missed the object entirely
             return 0
-    #------------------------------------------------------------------------------------------------------------------------------------
-    #
-    #------------------------------------------------------------------------------------------------------------------------------------
+
+        # ------------------------------------------------------------------
+        # MISSING PERSON MODEL
+        # ------------------------------------------------------------------
+
         self.personModel = self.loader.loadModel("assets/CodingCamelsHumanSitting.obj")
         self.personModel.setTwoSided(True)
+        
+        # The person is tagged separately from obstacles.
+        # LIDAR can detect the person without treating them as an obstacle.
+        self.personModel.setTag("object_type", "person")
+
         person = self.personModel.find("**/human")
         if person.isEmpty():
             raise RuntimeError("Could not find the terrain node in assets/rw.obj")
@@ -124,7 +135,7 @@ class main(ShowBase):
         # FORCE THE MATERIAL TO BE PURE VIBRANT BLUE (Red=0, Green=0, Blue=1, Alpha=1)
         person_material.setDiffuse((0.0, 0.0, 1.0, 1.0))
         person_material.setAmbient((0.0, 0.0, 0.5, 1.0)) # Darker blue shadow backing
-        
+
         person.setMaterial(person_material, 1)
         self.personModel.reparentTo(self.render)
         PERSON_Z_POSITION = get_z_height(PERSON_X_POSITION,PERSON_Y_POSITION)
@@ -148,8 +159,44 @@ class main(ShowBase):
         self.droneCamera = self.camera
 
         self.drone = Drone(self.render, STARTING_POSITION)
+
+        # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, SPEED)
-        self.lidar.update_obstacles()
+
+        # Register the missing person so LIDAR can identify them.
+        self.lidar.register_object(self.personModel)
+
+        # Create randomly positioned obstacles.
+        self.obstacle_manager = ObstacleManager(self)
+
+        # Register the obstacles so LIDAR can identify and avoid them.
+        for obstacle in self.obstacle_manager.obstacles:
+            self.lidar.register_object(obstacle)
+
+        # ------------------------------------------------------------------
+        # TODO: SEARCH ALGO INTEGRATION
+        #
+        # NOTE: The LIDAR system currently works w/out a search algo
+        # Currently uses DESTINATION_POSITION as the
+        # drone's intended destination.
+        #
+        # When the search algorithm is implemented, it should provide
+        # upcoming world-space waypoints to the LIDAR controller.
+        #
+        # Example:
+        #
+        # self.search_algorithm = SearchAlgorithm(...)
+        #
+        # waypoints = self.search_algorithm.get_upcoming_waypoints()
+        # self.lidar.set_search_trajectory(waypoints)
+        #
+        # Call set_search_trajectory() when the planned route changes,
+        # not every frame. The LIDAR controller preserves its current
+        # waypoint index while it performs obstacle avoidance.
+        #
+        # Missing-person detection can potentially be connected inside
+        # lidar.py's report_person_detections() method??
+        # ------------------------------------------------------------------
 
         # Add instructions
         self.inst1 = OnscreenText(text="[Up Arrow]: Raise Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
@@ -170,6 +217,7 @@ class main(ShowBase):
             scale=0.07, initialText="0,0,0", numLines=1,
             parent=base.a2dTopLeft,
             suppressKeys=True,
+            command=self.confirm_coord
         )
         entry.setPos(0.08, -0.12, -0.4)
         self.button = DirectButton(
@@ -181,9 +229,7 @@ class main(ShowBase):
             pos=(0.9, -0.12, -0.4),
             command=self.confirm_coord
         )
-        self.lidar_button = DirectButton(text=("LIDAR",), scale=0.05, parent=base.a2dTopLeft,
-                                         pos=(1.1, -0.12, -0.4), command=self.lidar.activate)
-        self.inst2 = OnscreenText(text=f"Destination: {DESTINATION_POSITION}", style=1, fg=(1, 1, 1, 1), scale=.05,
+        self.inst4 = OnscreenText(text=f"Destination: {DESTINATION_POSITION}", style=1, fg=(1, 1, 1, 1), scale=.05,
                 shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                 pos=(0.08, -0.44 - 0.04), align=TextNode.ALeft)
 
@@ -191,12 +237,15 @@ class main(ShowBase):
         self.cam_heading = 0.0
         self.cam_pitch = 20.0
         self.last_mouse_pos = None
+
         self.drone.bind_keys(self)
         self.drone_label = DroneLabel(self.render, self.drone.node)
+
         self.taskMgr.add(self.update, "update")
 
     def confirm_coord(self):
         text = entry.get()
+        entry["focus"] = 0
         try:
             coords = [float(x.strip()) for x in text.split(",")]
             if len(coords) != 3:
@@ -204,7 +253,7 @@ class main(ShowBase):
             global DESTINATION_POSITION
             DESTINATION_POSITION = coords
             self.drone_is_done = False
-            self.inst2.setText(f"Destination: {DESTINATION_POSITION}")
+            self.inst4.setText(f"Destination: {DESTINATION_POSITION}")
             print(f"Destination position set to: {DESTINATION_POSITION}")
         except ValueError as e:
             print(f"Invalid input: {e}")
@@ -241,22 +290,29 @@ class main(ShowBase):
 
     def update(self, task):
         dt = globalClock.getDt()
-        if self.lidar.active:
-            self.lidar.update_flight(dt)
-        else:
-            # The Drone class automatically picks manual input OR auto-cruising here
-            self.drone.update(dt, DESTINATION_POSITION, SPEED)
+
+        # LIDAR now checks the intended path every frame.
+        # If no obstacle is detected, the existing Drone.update()
+        # handles normal destination movement.
+        # If an obstacle is detected, LIDAR temporarily handles
+        # navigation until the drone has cleared it.
+        self.lidar.update(dt, DESTINATION_POSITION)
 
         is_user_controlling = any(self.drone._keys.values())
-
-
-        if not self.lidar.active and not is_user_controlling:
+        
+        # Check whether the drone has reached its normal destination.
+        # Do not mark it as done while an avoidance maneuver or
+        # standalone/search trajectory is still active.
+        if (
+            not self.lidar.active
+            and not self.lidar.avoidance_active
+            and not is_user_controlling
+        ):
             drone_pos = self.drone.node.getPos()
             destination = Point3(*DESTINATION_POSITION)
             distance = (drone_pos - destination).length()
             if distance < 0.1 and not self.drone_is_done:
                 self.drone_is_done = True
-                self.lidar.update_obstacles()
 
         self.drone_label.update()
         self.status_label.setText(self.drone.vertical_state)
