@@ -1,5 +1,5 @@
-
 from panda3d.core import Vec3, TextNode
+from panda3d.core import LineSegs, NodePath 
 import math
 
 
@@ -14,6 +14,8 @@ class Drone:
     # Circle parameters
     RADIUS = 30.0
     ANGULAR_SPEED = 30.0   # deg/sec
+    HEADING_BAR_LENGTH = 8.0
+    HEADING_BAR_RADIUS = 0.15  # how far forward of the model's origin the bar starts
 
     def __init__(self, parent, STARTING_POSITION, ):
         self.node = base.loader.load_model("assets/sphere.obj")
@@ -26,6 +28,7 @@ class Drone:
         self.node.set_pos(Vec3(self.center.x + self.RADIUS,
                                self.center.y,
                                self.altitude))
+        self._build_heading_bar()
 
         # Key state tracking map
         self._keys = {
@@ -40,6 +43,36 @@ class Drone:
             }
 
         self._angle = 0.0   # degrees along the circle
+    
+    def _build_heading_bar(self):
+        """
+        A bar attached to the drone that always points along the drone's
+        local +Y (nose) direction. Because it's parented to self.node,
+        yaw/position updates are inherited automatically.
+        """
+        lines = LineSegs()
+        lines.setColor(1.0, 1.0, 0.0, 1.0)   # yellow
+        lines.setThickness(4)
+
+        start = Vec3(0, self.HEADING_BAR_RADIUS, 0)
+        end   = Vec3(0, self.HEADING_BAR_LENGTH, 0)
+
+        # Main shaft
+        lines.moveTo(start)
+        lines.drawTo(end)
+
+        # Optional arrowhead in the XY plane (nose direction = +Y)
+        head = 1.0
+        wing = 0.6
+        lines.moveTo(end)
+        lines.drawTo(end + Vec3( wing, -head, 0))
+        lines.moveTo(end)
+        lines.drawTo(end + Vec3(-wing, -head, 0))
+
+        self.heading_bar = self.node.attachNewNode(lines.create())
+        self.heading_bar.setLightOff()
+        self.heading_bar.setBin("fixed", 90)      # draw above the model
+        self.heading_bar.setDepthTest(False)
 
     def bind_keys(self, acceptor):
         # Movement controls (WASD)
