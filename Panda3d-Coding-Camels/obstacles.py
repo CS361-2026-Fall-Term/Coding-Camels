@@ -1,4 +1,5 @@
 import random
+from lidar import add_lidar_collision_box
 
 
 class ObstacleManager:
@@ -6,7 +7,6 @@ class ObstacleManager:
         self.app = app
         self.obstacle_count = obstacle_count
         self.spawn_radius = 50.0
-        self.obstacles = []
 
         self.spawn_obstacles()
 
@@ -40,4 +40,4 @@ class ObstacleManager:
                 drone_pos.y + random.uniform(-self.spawn_radius, self.spawn_radius),
                 drone_pos.z
             )
-            self.obstacles.append(obstacle)
+            add_lidar_collision_box(obstacle)

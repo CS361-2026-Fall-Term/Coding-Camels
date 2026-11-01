@@ -3,13 +3,13 @@ from panda3d.core import (
     ShaderTerrainMesh, Vec3, Vec4,
     TextNode, AmbientLight, DirectionalLight,
     Material, Point3, CollisionNode, CollisionRay,
-    CollisionTraverser, CollisionHandlerQueue
+    CollisionTraverser, CollisionHandlerQueue, BitMask32
 )
 from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from drone import Drone, DroneLabel
 from minimap import Minimap
-from lidar import LidarController
+from lidar import LidarController, add_lidar_collision_box
 from obstacles import ObstacleManager
 import math
 import random
@@ -84,6 +84,7 @@ class main(ShowBase):
 
         # Setup the ray node and attach it to render (do this once during init)
         ray_node = CollisionNode("z_picker_ray")
+        ray_node.setIntoCollideMask(BitMask32.allOff())
         ray_solid = CollisionRay()
         ray_node.add_solid(ray_solid)
         ray_np = self.render.attach_new_node(ray_node)
@@ -143,6 +144,10 @@ class main(ShowBase):
         self.personModel.setHpr(0, 90, 0)
         self.personModel.setScale(5.0)
         self.personModel.reparent_to(self.render)
+
+        # Give the missing person a collision volume so LIDAR can sense it.
+        add_lidar_collision_box(self.personModel)
+
         print("THE PERSON MODEL IS AT LOCATION: "+ str(PERSON_X_POSITION) +", " + str(PERSON_Y_POSITION)+", " + str(PERSON_Z_POSITION))
 
 
@@ -163,15 +168,8 @@ class main(ShowBase):
         # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, SPEED)
 
-        # Register the missing person so LIDAR can identify them.
-        self.lidar.register_object(self.personModel)
-
-        # Create randomly positioned obstacles.
+        # Create randomly positioned obstacles with LIDAR collision volumes.
         self.obstacle_manager = ObstacleManager(self)
-
-        # Register the obstacles so LIDAR can identify and avoid them.
-        for obstacle in self.obstacle_manager.obstacles:
-            self.lidar.register_object(obstacle)
 
         # ------------------------------------------------------------------
         # TODO: SEARCH ALGO INTEGRATION

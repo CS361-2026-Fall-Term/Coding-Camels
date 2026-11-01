@@ -1,6 +1,50 @@
-from panda3d.core import LineSegs, Point3, Vec3
+from panda3d.core import (
+    LineSegs, Point3, Vec3, BitMask32,
+    CollisionBox, CollisionNode, CollisionSegment,
+    CollisionTraverser, CollisionHandlerQueue
+)
 import math
 
+# LIDAR uses its own collision bit so it does not interfere with the
+# existing terrain-height collision ray in main.py.
+LIDAR_COLLISION_MASK = BitMask32.bit(21)
+
+
+def add_lidar_collision_box(node):
+    """
+    Attach a bounding-box collision solid to a tagged scene object.
+
+    The collision solid lets a CollisionRay detect the object. The
+    original model remains responsible for its visual appearance.
+    """
+    object_type = node.getNetTag("object_type")
+    if object_type == "":
+        return None
+
+    if node.hasPythonTag("lidar_collision_node"):
+        return node.getPythonTag("lidar_collision_node")
+
+    result = node.getTightBounds(node)
+    if result is None:
+        print(f"LIDAR: Could not create collision bounds for {node.getName()}.")
+        return None
+
+    object_min, object_max = result
+    center = (object_min + object_max) / 2
+    half_x = max((object_max.x - object_min.x) / 2, 0.001)
+    half_y = max((object_max.y - object_min.y) / 2, 0.001)
+    half_z = max((object_max.z - object_min.z) / 2, 0.001)
+
+    collision_node = CollisionNode(f"{node.getName()}_lidar_collision")
+    collision_node.setFromCollideMask(BitMask32.allOff())
+    collision_node.setIntoCollideMask(LIDAR_COLLISION_MASK)
+    collision_node.addSolid(CollisionBox(center, half_x, half_y, half_z))
+
+    collision_node_path = node.attachNewNode(collision_node)
+    collision_node_path.setPythonTag("lidar_object", node)
+    node.setPythonTag("lidar_collision_node", collision_node_path)
+
+    return collision_node_path
 
 class LidarController:
     def __init__(self, app, speed):
@@ -9,7 +53,14 @@ class LidarController:
         self.range = 20.0
         self.width = 1.5
         self.height = 2.0
-        self.ray_count = 7
+        # Three sideways positions and three heights create nine rays per scan.
+        self.ray_count = 3
+        self.height_offsets = (-self.height / 2, 0, self.height / 2)
+
+        # LIDAR does not need to scan every rendered frame.
+        self.scan_interval = 0.10
+        self.scan_elapsed = self.scan_interval
+
         # Extra distance between the drone's physical bounds and an obstacle. KEEP SMALL for narrow openings.
         self.clearance_margin = 0.25
 
@@ -36,32 +87,28 @@ class LidarController:
         self.detected_persons = set()
         self.obstacle_info = []
 
+        # Setup the collision rays used to sense objects in the scene.
+        # All rays share one CollisionNode and one traverser pass.
+        self.collision_traverser = CollisionTraverser("lidar_traverser")
+        self.collision_queue = CollisionHandlerQueue()
+        self.collision_node = CollisionNode("lidar_rays")
+        self.collision_node.setFromCollideMask(LIDAR_COLLISION_MASK)
+        self.collision_node.setIntoCollideMask(BitMask32.allOff())
+        self.ray_solids = []
+        for i in range(self.ray_count):
+            for height_offset in self.height_offsets:
+                collision_segment = CollisionSegment(
+                    Point3(0, 0, 0),
+                    Point3(0, 0, 1)
+                )
+                self.collision_node.addSolid(collision_segment)
+                self.ray_solids.append(collision_segment)
+        self.collision_ray_np = self.app.render.attachNewNode(self.collision_node)
+        self.collision_traverser.addCollider(self.collision_ray_np, self.collision_queue)
+
         # LIDAR visualization
         self.visual = None
         self.visual_direction = Vec3(1, 0, 0)
-
-        # Objects that the LIDAR can identify.
-        # Only objects tagged as "obstacle" will trigger avoidance.
-        self.objects = []
-        self.obstacles = []
-
-    # ------------------------------------------------------------------
-    # OBJECT REGISTRATION
-    # ------------------------------------------------------------------
-
-    def register_object(self, node):
-        """
-        Register an object that the LIDAR should be able to detect.
-
-        Obstacles are also added to the navigation obstacle list so
-        the path planner considers them when calculating a route.
-        """
-        if node not in self.objects:
-            self.objects.append(node)
-        object_type = node.getNetTag("object_type")
-        if object_type == "obstacle":
-            if node not in self.obstacles:
-                self.obstacles.append(node)
 
     # ------------------------------------------------------------------
     # LIDAR VISUALIZATION
@@ -192,80 +239,6 @@ class LidarController:
                     return False
         return True
 
-    def ray_box_distance(self, origin, direction, max_distance, bounds):
-        """
-        Calculate the distance at which a ray intersects a bounding box.
-
-        Returns None when the ray misses the box.
-
-        These are simulated LIDAR rays, not physical Panda3D collision
-        rays. They allow imported models to be sensed without requiring
-        collision geometry to be added to every OBJ file.
-        """
-        box_min, box_max = bounds
-        entry_parameter = 0.0
-        exit_parameter = max_distance
-        axes = [
-            (origin.x, direction.x, box_min.x, box_max.x),
-            (origin.y, direction.y, box_min.y, box_max.y),
-            (origin.z, direction.z, box_min.z, box_max.z)
-        ]
-
-        for origin_value, direction_value, minimum, maximum in axes:
-            if abs(direction_value) < 0.000001:
-                if origin_value < minimum or origin_value > maximum:
-                    return None
-            else:
-                first = (minimum - origin_value) / direction_value
-                second = (maximum - origin_value) / direction_value
-                if first > second:
-                    first, second = second, first
-                entry_parameter = max(entry_parameter, first)
-                exit_parameter = min(exit_parameter, second)
-                if entry_parameter > exit_parameter:
-                    return None
-        if entry_parameter <= max_distance:
-            return max(0.0, entry_parameter)
-        return None
-
-    def get_ray_distance(self, start, direction, bounds):
-        """
-        Cast several parallel rays across the sensing corridor.
-
-        The closest intersection is returned. Multiple rays will help 
-        reduce the likelihood of missing obstacles.
-        """
-        direction = Vec3(direction)
-
-        if direction.length() == 0:
-            return None
-
-        direction.normalize()
-        side = Vec3(-direction.y, direction.x, 0)
-        if side.length() == 0:
-            side = Vec3(1, 0, 0)
-        else:
-            side.normalize()
-
-        closest_distance = None
-
-        for i in range(self.ray_count):
-            if self.ray_count == 1:
-                side_offset = 0
-            else:
-                side_offset = (-self.width + (2 * self.width * i / (self.ray_count - 1)))
-
-            # Three vertical ray positions provide additional coverage.
-            for height_offset in (-self.height / 2, 0, self.height / 2):
-                ray_origin = (start + side * side_offset + Vec3(0, 0, height_offset))
-                distance = self.ray_box_distance(ray_origin, direction, self.range, bounds)
-                if distance is not None:
-                    if closest_distance is None:
-                        closest_distance = distance
-                    elif distance < closest_distance:
-                        closest_distance = distance
-        return closest_distance
-
     # ------------------------------------------------------------------
     # TRAJECTORY AND OBJECT DETECTION
     # ------------------------------------------------------------------
@@ -306,67 +279,125 @@ class LidarController:
         """
         Detect tagged objects intersecting the upcoming trajectory.
 
-        Stage 1: Check whether the projected trajectory corridor overlaps
-        an object's expanded bounding box.
-
-        Stage 2: Cast simulated rays to estimate the distance to the object.
-
-        The object tag determines whether the result is an obstacle,
-        a missing person, or another object type.
+        Multiple CollisionRays are stored in one CollisionNode. All rays
+        are updated before the traverser runs, so each trajectory segment
+        only requires one collision traversal.
         """
         segments = self.get_upcoming_segments(waypoints)
         detections = []
-        for obstacle in self.objects:
-            object_type = obstacle.getNetTag("object_type")
-            if object_type == "":
+        for start, end, path_distance in segments:
+            direction = end - start
+            segment_length = direction.length()
+            if segment_length == 0:
                 continue
-            bounds = self.get_object_bounds(obstacle)
-            if bounds is None:
-                continue
-            expanded_bounds = self.expand_bounds(
-                bounds,
-                self.width,
-                self.width,
-                self.height / 2
-            )
-            for start, end, path_distance in segments:
-                if self.segment_intersects_box(start, end, expanded_bounds):
-                    direction = end - start
-                    segment_length = direction.length()
-                    if segment_length == 0:
-                        continue
-                    direction.normalize()
-                    ray_distance = self.get_ray_distance(
-                        start,
-                        direction,
-                        bounds
+            direction.normalize()
+
+            # Calculate a horizontal perpendicular vector for the corridor.
+            side = Vec3(-direction.y, direction.x, 0)
+            if side.length() == 0:
+                side = Vec3(1, 0, 0)
+            else:
+                side.normalize()
+
+            # Position every ray before running the collision traverser.
+            ray_origins = []
+            ray_index = 0
+
+            for i in range(self.ray_count):
+                if self.ray_count == 1:
+                    side_offset = 0
+                else:
+                    side_offset = (
+                        -self.width
+                        + (2 * self.width * i / (self.ray_count - 1))
                     )
 
-                    distance_is_estimated = True if ray_distance is None else False
+                for height_offset in self.height_offsets:
+                    ray_origin = (
+                        start
+                        + side * side_offset
+                        + Vec3(0, 0, height_offset)
+                    )
 
-                    # A ray can miss a bounding-box candidate, for
-                    # example if the object's geometry is irregular.
-                    # In that case, estimate proximity along the segment.
-                    if ray_distance is None:
-                        center = (bounds[0] + bounds[1]) / 2
-                        relative_position = center - start
-                        ray_distance = relative_position.dot(direction)
-                        if ray_distance < 0:
-                            ray_distance = 0
-                        if ray_distance > segment_length:
-                            ray_distance = segment_length
-                    detections.append({
-                        "object": obstacle,
+                    ray_solid = self.ray_solids[ray_index]
+                    ray_solid.setPointA(ray_origin)
+                    ray_solid.setPointB(ray_origin + direction * segment_length)
+                    ray_origins.append(Point3(ray_origin))
+                    ray_index += 1
+
+            # One traversal checks all configured rays against the scene.
+            self.collision_queue.clearEntries()
+            self.collision_traverser.traverse(self.app.render)
+
+            for i in range(self.collision_queue.getNumEntries()):
+                entry = self.collision_queue.getEntry(i)
+
+                # Identify which ray solid produced this collision.
+                hit_ray = entry.getFrom()
+                ray_index = -1
+                for index, ray_solid in enumerate(self.ray_solids):
+                    if hit_ray == ray_solid:
+                        ray_index = index
+                        break
+
+                if ray_index == -1:
+                    continue
+
+                # This is the specific object that the ray hit.
+                hit_node = entry.getIntoNodePath()
+                object_type = hit_node.getNetTag("object_type")
+                if object_type == "":
+                    continue
+
+                # The collision node stores a reference to its visual model.
+                if not hit_node.hasPythonTag("lidar_object"):
+                    continue
+                hit_object = hit_node.getPythonTag("lidar_object")
+
+                if not entry.hasSurfacePoint():
+                    continue
+                hit_position = entry.getSurfacePoint(self.app.render)
+                ray_origin = ray_origins[ray_index]
+                hit_distance = (hit_position - ray_origin).length()
+
+                # CollisionRay extends infinitely, so keep hits within this
+                # portion of the drone's projected trajectory.
+                if hit_distance > segment_length:
+                    continue
+
+                total_distance = path_distance + hit_distance
+
+                # Several rays may hit the same object. Keep only its
+                # closest detection and calculate its bounds only once.
+                existing_detection = None
+                for existing in detections:
+                    if existing["object"] == hit_object:
+                        existing_detection = existing
+                        break
+
+                if existing_detection is None:
+                    bounds = self.get_object_bounds(hit_object)
+                    if bounds is None:
+                        continue
+
+                    detection = {
+                        "object": hit_object,
                         "object_type": object_type,
-                        "position": Point3(obstacle.getPos(self.app.render)),
+                        "position": Point3(hit_object.getPos(self.app.render)),
                         "bounds": bounds,
-                        "distance": path_distance + ray_distance,
-                        "path_segment": start,
+                        "distance": total_distance,
+                        "path_segment": Point3(start),
                         "direction": Vec3(direction),
-                        "distance_is_estimated": distance_is_estimated
-                    })
-                    # Only one detection per object is needed.
-                    break
+                        "hit_position": Point3(hit_position),
+                        "distance_is_estimated": False
+                    }
+                    detections.append(detection)
+                elif total_distance < existing_detection["distance"]:
+                    existing_detection["distance"] = total_distance
+                    existing_detection["path_segment"] = Point3(start)
+                    existing_detection["direction"] = Vec3(direction)
+                    existing_detection["hit_position"] = Point3(hit_position)
+
         detections.sort(key=self.get_distance) # sorts detections by distance in ascending order
         return detections
 
@@ -432,31 +463,25 @@ class LidarController:
         obstacle_info = []
 
         for detection in detections:
-            if detection["object_type"] != "obstacle":
-                continue
-
             obstacle_min, obstacle_max = detection["bounds"]
-
-            # Calculate the center position using the bounding box.
             position = Point3(
                 (obstacle_min.x + obstacle_max.x) / 2,
                 (obstacle_min.y + obstacle_max.y) / 2,
                 (obstacle_min.z + obstacle_max.z) / 2
             )
 
-            height = obstacle_max.z - obstacle_min.z
-
             obstacle_info.append({
+                "object": detection["object"],
                 "name": detection["object"].getName(),
+                "object_type": detection["object_type"],
                 "position": position,
                 "distance": detection["distance"],
-                "height": height,
+                "height": obstacle_max.z - obstacle_min.z,
                 "bottom_z": obstacle_min.z,
                 "top_z": obstacle_max.z,
                 "bounds": detection["bounds"],
                 "distance_is_estimated": detection["distance_is_estimated"]
             })
-
         return obstacle_info
 
     # ------------------------------------------------------------------
@@ -485,7 +510,7 @@ class LidarController:
 
         return half_x, half_y, half_z
 
-    def get_expanded_obstacle_rectangles(self):
+    def get_expanded_obstacle_rectangles(self, obstacle_detections):
         """
         Get the horizontal bounding rectangles of all obstacles.
 
@@ -501,11 +526,8 @@ class LidarController:
         drone_min, drone_max = drone_bounds
         half_x, half_y, half_z = self.get_drone_half_dimensions()
         rectangles = []
-        for obstacle in self.obstacles:
-            bounds = self.get_object_bounds(obstacle)
-            if bounds is None:
-                continue
-            obstacle_min, obstacle_max = bounds
+        for detection in obstacle_detections:
+            obstacle_min, obstacle_max = detection["bounds"]
 
             # Only obstacles that overlap the drone's current vertical space.
             if obstacle_max.z + self.clearance_margin < drone_min.z:
@@ -699,7 +721,7 @@ class LidarController:
             path.append(Point3(goal))
         return path
 
-    def path_is_clear_3d(self, waypoints):
+    def path_is_clear_3d(self, waypoints, obstacle_detections):
         """
         Check a 3D path against expanded obstacle bounding boxes.
         This is used for the above-obstacle fallback.
@@ -709,10 +731,8 @@ class LidarController:
         expanded_amount_y = half_y + self.clearance_margin
         expanded_amount_z = half_z + self.clearance_margin
 
-        for obstacle in self.obstacles:
-            bounds = self.get_object_bounds(obstacle)
-            if bounds is None:
-                continue
+        for detection in obstacle_detections:
+            bounds = detection["bounds"]
             expanded_bounds = self.expand_bounds(
                 bounds,
                 expanded_amount_x,
@@ -728,7 +748,7 @@ class LidarController:
                     return False
         return True
 
-    def create_above_avoidance_path(self, start, goal):
+    def create_above_avoidance_path(self, start, goal, obstacle_detections):
         """
         Create an alternate path above obstacles.
 
@@ -738,11 +758,8 @@ class LidarController:
         half_x, half_y, half_z = self.get_drone_half_dimensions()
         highest_obstacle = start.z
 
-        for obstacle in self.obstacles:
-            bounds = self.get_object_bounds(obstacle)
-            if bounds is None:
-                continue
-            obstacle_max = bounds[1]
+        for detection in obstacle_detections:
+            obstacle_max = detection["bounds"][1]
             if obstacle_max.z > highest_obstacle:
                 highest_obstacle = obstacle_max.z
         above_height = (
@@ -757,20 +774,20 @@ class LidarController:
             Point3(goal)
         ]
         full_path = [Point3(start)] + path
-        if self.path_is_clear_3d(full_path):
+        if self.path_is_clear_3d(full_path, obstacle_detections):
             return path
         return []
 
-    def start_avoidance(self, detection, target):
+    def start_avoidance(self, detection, target, obstacle_detections):
         """
         Calculate and begin a collision-free route to the original target.
 
-        The planner considers all registered obstacles, not just the
-        first obstacle detected by LIDAR.
+        The planner considers all obstacles detected during the current
+        LIDAR scan, not just the first obstacle detected.
         """
         current_pos = Point3(self.app.drone.node.getPos())
         target = Point3(target)
-        rectangles = self.get_expanded_obstacle_rectangles()
+        rectangles = self.get_expanded_obstacle_rectangles(obstacle_detections)
         # The sensing corridor may detect an object that is close to
         # the route but does not actually block the physical drone.
         if self.segment_is_clear(
@@ -792,7 +809,8 @@ class LidarController:
         if not path:
             path = self.create_above_avoidance_path(
                 current_pos,
-                target
+                target,
+                obstacle_detections
             )
 
         if not path:
@@ -906,6 +924,7 @@ class LidarController:
         is_user_controlling = any(self.app.drone._keys.values())
 
         if is_user_controlling and not self.route_active:
+            self.obstacle_info = []
             self.app.drone.update(dt, destination, self.speed)
             return
         if self.avoidance_active:
@@ -937,11 +956,26 @@ class LidarController:
             else:
                 self.app.drone.update(dt, destination, self.speed)
             return
+        
+        # Keep movement smooth while limiting expensive collision scans.
+        self.scan_elapsed += dt
+        if self.scan_elapsed < self.scan_interval:
+            # If no safe path was found in the previous scan, keep the drone
+            # stopped until the next scan can try again.
+            if self.avoidance_blocked:
+                return
+            if self.route_active:
+                self.update_route(dt)
+            else:
+                self.app.drone.update(dt, destination, self.speed)
+            return
+
+        self.scan_elapsed = 0.0
 
         detections = self.get_detected_objects(upcoming_waypoints)
-        self.obstacle_info = self.extract_obstacle_info(detections)
         self.report_person_detections(detections)
         obstacle_detections = self.get_obstacle_detections(detections)
+        self.obstacle_info = self.extract_obstacle_info(obstacle_detections)
         if obstacle_detections:
             first_obstacle = obstacle_detections[0]
             direction = first_obstacle["direction"]
@@ -961,7 +995,7 @@ class LidarController:
         if obstacle_detections:
             first_obstacle = obstacle_detections[0]
             target = Point3(upcoming_waypoints[0])
-            self.start_avoidance(first_obstacle, target)
+            self.start_avoidance(first_obstacle, target, obstacle_detections)
             if self.avoidance_active:
                 self.update_avoidance(dt)
                 return
