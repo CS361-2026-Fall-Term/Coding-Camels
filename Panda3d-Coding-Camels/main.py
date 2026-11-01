@@ -241,8 +241,9 @@ class main(ShowBase):
 
         self.taskMgr.add(self.update, "update")
 
-    def confirm_coord(self):
-        text = entry.get()
+    def confirm_coord(self, text=None):
+        if text is None:
+            text = entry.get()
         entry["focus"] = 0
         try:
             coords = [float(x.strip()) for x in text.split(",")]
