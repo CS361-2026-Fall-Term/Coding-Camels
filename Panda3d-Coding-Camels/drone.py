@@ -137,7 +137,7 @@ class Drone:
         self.node.set_h(current_h + math.copysign(max_step, diff))
         return False
 
-    def update(self, dt, DESTINATION_POSITION=None, SPEED=30.0):
+    def update(self, dt, DESTINATION_POSITION=None, SPEED=MOVE_SPEED):
         current_pos = self.position
         current_hpr = self.node.get_hpr()
 
