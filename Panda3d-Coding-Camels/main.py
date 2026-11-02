@@ -11,6 +11,7 @@ from drone import Drone, DroneLabel
 from minimap import Minimap
 from lidar import LidarController, add_lidar_collision_box
 from obstacles import ObstacleManager
+from ground_collision import GroundHeightIndex
 import math
 import random
 
@@ -70,6 +71,9 @@ class main(ShowBase):
         self.terrainModel.setHpr(0, 90, 0)
         self.terrainModel.setScale(5.0)
         self.terrainModel.reparent_to(self.render)
+
+        # Build once: flight queries inspect only nearby indexed triangles.
+        self.ground_index = GroundHeightIndex.from_model(terrain, self.render)
 
         # ------------------------------------------------------------------
         # TERRAIN HEIGHT COLLISION EXAMPLE
@@ -165,6 +169,17 @@ class main(ShowBase):
 
         self.drone = Drone(self.render, STARTING_POSITION)
 
+        # The sphere has fixed scale and yaw-only rotation. Cache its bounds.
+        lower, upper = self.drone.node.getTightBounds(self.render)
+        position = self.drone.node.getPos(self.render)
+        self.drone_bottom_offset = lower.z - position.z
+        half_x = max(abs(lower.x - position.x), abs(upper.x - position.x))
+        half_y = max(abs(lower.y - position.y), abs(upper.y - position.y))
+        self.drone_ground_radius = math.hypot(half_x, half_y)
+        self.ground_xy = None
+        self.ground_height = None
+        self.keep_drone_above_ground()
+
         # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, SPEED)
 
@@ -241,6 +256,22 @@ class main(ShowBase):
 
         self.taskMgr.add(self.update, "update")
 
+    def keep_drone_above_ground(self):
+        """Clamp the drone's bottom to terrain after any movement source."""
+        position = self.drone.node.getPos(self.render)
+        xy = (position.x, position.y)
+        if xy != self.ground_xy:
+            radius = self.drone_ground_radius
+            self.ground_height = self.ground_index.max_height(
+                position.x - radius, position.y - radius,
+                position.x + radius, position.y + radius,
+            )
+            self.ground_xy = xy
+        if self.ground_height is not None:
+            minimum_z = self.ground_height - self.drone_bottom_offset + 0.05
+            if position.z < minimum_z:
+                self.drone.node.setZ(self.render, minimum_z)
+
     def confirm_coord(self, text=None):
         if text is None:
             text = entry.get()
@@ -296,6 +327,7 @@ class main(ShowBase):
         # If an obstacle is detected, LIDAR temporarily handles
         # navigation until the drone has cleared it.
         self.lidar.update(dt, DESTINATION_POSITION)
+        self.keep_drone_above_ground()
 
         is_user_controlling = any(self.drone._keys.values())
         
