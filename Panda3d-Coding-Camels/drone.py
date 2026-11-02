@@ -19,6 +19,8 @@ class Drone:
         self.node.reparent_to(parent)
         self.node.set_scale(self.SCALE)
         self.node.set_color(1.0, 0.0, 0.0, 1.0)
+        # Physical bounds exclude the decorative heading arrow.
+        self.collision_bounds = self.node.getTightBounds(self.node)
 
         self.center = Vec3(STARTING_POSITION[0], STARTING_POSITION[1], 0.0)
         self.altitude = STARTING_POSITION[2]
