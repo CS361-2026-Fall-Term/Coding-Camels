@@ -1,5 +1,7 @@
 import random
 from lidar import add_lidar_collision_box
+from obstacle_collision import safe_fraction
+import math
 
 
 class ObstacleManager:
@@ -7,6 +9,7 @@ class ObstacleManager:
         self.app = app
         self.obstacle_count = obstacle_count
         self.spawn_radius = 50.0
+        self.obstacles = []
 
         self.spawn_obstacles()
 
@@ -41,3 +44,35 @@ class ObstacleManager:
                 drone_pos.z
             )
             add_lidar_collision_box(obstacle)
+            self.obstacles.append(obstacle)
+
+    def expanded_boxes(self):
+        lower, upper = self.app.drone.collision_bounds
+        # A yaw-independent footprint keeps rotation from entering a box.
+        radius = math.hypot(max(abs(lower.x), abs(upper.x)),
+                            max(abs(lower.y), abs(upper.y))) * self.app.drone.SCALE
+        bottom = lower.z * self.app.drone.SCALE
+        top = upper.z * self.app.drone.SCALE
+        margin = 0.05
+        for obstacle in self.obstacles:
+            lo, hi = obstacle.getTightBounds(self.app.render)
+            yield ((lo.x - radius - margin, lo.y - radius - margin, lo.z - top - margin),
+                   (hi.x + radius + margin, hi.y + radius + margin, hi.z - bottom + margin))
+
+    def clear_starting_position(self):
+        """Move the drone clear if a randomly spawned box overlaps it."""
+        position = self.app.drone.node.getPos(self.app.render)
+        boxes = list(self.expanded_boxes())
+        # Every correction increases X, so it cannot re-enter a cleared box.
+        for lo, hi in sorted(boxes, key=lambda box: box[1][0]):
+            if all(lo[i] < position[i] < hi[i] for i in range(3)):
+                position.x = hi[0] + 0.001
+        self.app.drone.node.setPos(self.app.render, position)
+
+    def constrain_movement(self, previous_position):
+        position = self.app.drone.node.getPos(self.app.render)
+        fraction = safe_fraction(previous_position, position, self.expanded_boxes())
+        if fraction < 1.0:
+            # Reject the step so terrain correction cannot leave the drone
+            # inside sloping ground at an intermediate collision point.
+            self.app.drone.node.setPos(self.app.render, previous_position)
