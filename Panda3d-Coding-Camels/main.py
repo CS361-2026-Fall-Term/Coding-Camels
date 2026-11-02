@@ -190,6 +190,8 @@ class main(ShowBase):
 
         # Create randomly positioned obstacles with LIDAR collision volumes.
         self.obstacle_manager = ObstacleManager(self)
+        self.obstacle_manager.clear_starting_position()
+        self.keep_drone_above_ground()
 
         # ------------------------------------------------------------------
         # TODO: SEARCH ALGO INTEGRATION
@@ -331,8 +333,10 @@ class main(ShowBase):
         # handles normal destination movement.
         # If an obstacle is detected, LIDAR temporarily handles
         # navigation until the drone has cleared it.
+        previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
         self.keep_drone_above_ground()
+        self.obstacle_manager.constrain_movement(previous_position)
 
         is_user_controlling = any(self.drone._keys.values())
         
