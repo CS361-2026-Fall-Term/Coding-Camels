@@ -164,8 +164,6 @@ class main(ShowBase):
 
         self.drone = Drone(self.render, STARTING_POSITION)
 
-        print(self.drone.get_speed())
-
         # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, self.drone.get_speed())
 
