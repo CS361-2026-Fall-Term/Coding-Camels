@@ -7,8 +7,8 @@ class Drone:
 
     # General parameters
     SCALE = 1.0
-    ALTITUDE_SPEED = 8.0
-    MOVE_SPEED = 8.0
+    ALTITUDE_SPEED = 12.0
+    MOVE_SPEED = 12.0
     YAW_SPEED = 90.0
 
     HEADING_BAR_LENGTH = 8.0
