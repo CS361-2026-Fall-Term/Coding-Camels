@@ -11,6 +11,7 @@ from drone import Drone, DroneLabel
 from minimap import Minimap
 from lidar import LidarController, add_lidar_collision_box
 from obstacles import ObstacleManager
+from ground_collision import GroundHeightIndex
 import math
 import random
 
@@ -69,6 +70,10 @@ class main(ShowBase):
         self.terrainModel.setHpr(0, 90, 0)
         self.terrainModel.setScale(5.0)
         self.terrainModel.reparent_to(self.render)
+
+
+        # Build once: flight queries inspect only nearby indexed triangles.
+        self.ground_index = GroundHeightIndex.from_model(terrain, self.render)
 
         # ------------------------------------------------------------------
         # TERRAIN HEIGHT COLLISION EXAMPLE
@@ -150,10 +155,6 @@ class main(ShowBase):
         print("THE PERSON MODEL IS AT LOCATION: "+ str(PERSON_X_POSITION) +", " + str(PERSON_Y_POSITION)+", " + str(PERSON_Z_POSITION))
 
 
-        self.camLens.set_fov(90)
-        self.camLens.set_near_far(0.1, 50000)
-        self.disableMouse()
-        self.camera.set_pos(0, 0, 80)
         self.terrain_node = ShaderTerrainMesh()
 
         # Construct Minimap (birds-eye-view of the entire map)
@@ -163,6 +164,25 @@ class main(ShowBase):
         self.droneCamera = self.camera
 
         self.drone = Drone(self.render, STARTING_POSITION)
+
+        #Camera - reparented to the drone so the rotation of the drone also moves the camera
+        self.camLens.set_fov(90)
+        self.camLens.set_near_far(0.1, 50000)
+        self.disableMouse()
+        self.camera.reparentTo(self.drone.node)
+        self.camera.set_pos(0, -15, 5)
+        self.camera.lookAt(self.drone.node)
+
+        # The sphere has fixed scale and yaw-only rotation. Cache its bounds.
+        lower, upper = self.drone.node.getTightBounds(self.render)
+        position = self.drone.node.getPos(self.render)
+        self.drone_bottom_offset = lower.z - position.z
+        half_x = max(abs(lower.x - position.x), abs(upper.x - position.x))
+        half_y = max(abs(lower.y - position.y), abs(upper.y - position.y))
+        self.drone_ground_radius = math.hypot(half_x, half_y)
+        self.ground_xy = None
+        self.ground_height = None
+        self.keep_drone_above_ground()
 
         # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, self.drone.get_speed())
@@ -198,10 +218,10 @@ class main(ShowBase):
         # ------------------------------------------------------------------
 
         # Add instructions
-        self.inst1 = OnscreenText(text="[Up Arrow]: Raise Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
+        self.inst1 = OnscreenText(text="[Space]: Raise Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
                         shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                         pos=(0.08, -0.06 - 0.04), align=TextNode.ALeft)
-        self.inst2 = OnscreenText(text="[Down Arrow]: Lower Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
+        self.inst2 = OnscreenText(text="[Control]: Lower Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
                         shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                         pos=(0.08, -0.12 - 0.04), align=TextNode.ALeft)
         self.inst3 = OnscreenText(text="[Mouse]: Panning and Zooming", style=1, fg=(1, 1, 1, 1), scale=.05,
@@ -242,6 +262,36 @@ class main(ShowBase):
 
         self.taskMgr.add(self.update, "update")
 
+    def keep_drone_above_ground(self):
+        """Clamp the drone's bottom to terrain after any movement source."""
+        position = self.drone.node.getPos(self.render)
+
+        # define map boundaires
+        min_bound, max_bound = self.terrainModel.getTightBounds(self.render)
+        min_x, max_x = min_bound.x, max_bound.x
+        min_y, max_y = min_bound.y, max_bound.y
+
+        clamped_x = max(min_x, min(position.x, max_x))
+        clamped_y = max(min_y, min(position.y, max_y))
+
+        if clamped_x != position.x or clamped_y != position.y:
+            self.drone.node.setX(self.render, clamped_x)
+            self.drone.node.setY(self.render, clamped_y)
+            position = self.drone.node.getPos(self.render)
+
+        xy = (position.x, position.y)
+        if xy != self.ground_xy:
+            radius = self.drone_ground_radius
+            self.ground_height = self.ground_index.max_height(
+                position.x - radius, position.y - radius,
+                position.x + radius, position.y + radius,
+            )
+            self.ground_xy = xy
+        if self.ground_height is not None:
+            minimum_z = self.ground_height - self.drone_bottom_offset + 0.05
+            if position.z < minimum_z:
+                self.drone.node.setZ(self.render, minimum_z)
+
     def confirm_coord(self, text=None):
         if text is None:
             text = entry.get()
@@ -258,20 +308,6 @@ class main(ShowBase):
         except ValueError as e:
             print(f"Invalid input: {e}")
 
-    def update_camera(self, task=None):
-        if self.mouseWatcherNode.hasMouse():
-            mpos = self.mouseWatcherNode.getMouse()  # Returns Vec2 (-1 to 1)
-            if self.mouseWatcherNode.isButtonDown("mouse1"):
-                if self.last_mouse_pos is not None:
-                    dx = mpos[0] - self.last_mouse_pos[0]
-                    dy = mpos[1] - self.last_mouse_pos[1]
-                    sensitivity = 100.0
-                    self.cam_heading += dx * sensitivity
-                    self.cam_pitch -= dy * sensitivity
-                    self.cam_pitch = max(-89.0, min(89.0, self.cam_pitch))
-                self.last_mouse_pos = (mpos.getX(), mpos.getY())
-            else:
-                self.last_mouse_pos = None
 
         rad_h = math.radians(self.cam_heading)
         rad_p = math.radians(self.cam_pitch)
@@ -298,6 +334,9 @@ class main(ShowBase):
         # navigation until the drone has cleared it.
         previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
+        self.keep_drone_above_ground()
+        self.obstacle_manager.constrain_movement(previous_position)
+
         is_user_controlling = any(self.drone._keys.values())
         
         # Check whether the drone has reached its normal destination.
@@ -316,7 +355,6 @@ class main(ShowBase):
 
         self.drone_label.update()
         self.status_label.setText(self.drone.vertical_state)
-        self.update_camera()
         return task.cont
 
 main().run()
