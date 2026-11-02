@@ -212,10 +212,10 @@ class main(ShowBase):
         # ------------------------------------------------------------------
 
         # Add instructions
-        self.inst1 = OnscreenText(text="[Up Arrow]: Raise Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
+        self.inst1 = OnscreenText(text="[Space]: Raise Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
                         shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                         pos=(0.08, -0.06 - 0.04), align=TextNode.ALeft)
-        self.inst2 = OnscreenText(text="[Down Arrow]: Lower Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
+        self.inst2 = OnscreenText(text="[Control]: Lower Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
                         shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                         pos=(0.08, -0.12 - 0.04), align=TextNode.ALeft)
         self.inst3 = OnscreenText(text="[Mouse]: Panning and Zooming", style=1, fg=(1, 1, 1, 1), scale=.05,
