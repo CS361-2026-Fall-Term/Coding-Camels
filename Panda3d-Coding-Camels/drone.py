@@ -1,4 +1,4 @@
-from panda3d.core import Vec3, TextNode
+from panda3d.core import Vec3, TextNode, Point3
 from panda3d.core import LineSegs, NodePath 
 import math
 
@@ -7,13 +7,10 @@ class Drone:
 
     # General parameters
     SCALE = 1.0
-    ALTITUDE_SPEED = 50.0
-    MOVE_SPEED = 35.0
+    ALTITUDE_SPEED = 12.0
+    MOVE_SPEED = 12.0
     YAW_SPEED = 90.0
 
-    # Circle parameters
-    RADIUS = 30.0
-    ANGULAR_SPEED = 30.0   # deg/sec
     HEADING_BAR_LENGTH = 8.0
     HEADING_BAR_RADIUS = 0.15  # how far forward of the model's origin the bar starts
 
@@ -27,7 +24,7 @@ class Drone:
 
         self.center = Vec3(STARTING_POSITION[0], STARTING_POSITION[1], 0.0)
         self.altitude = STARTING_POSITION[2]
-        self.node.set_pos(Vec3(self.center.x + self.RADIUS,
+        self.node.set_pos(Vec3(self.center.x,
                                self.center.y,
                                self.altitude))
         self._build_heading_bar()
@@ -45,6 +42,9 @@ class Drone:
             }
 
         self._angle = 0.0   # degrees along the circle
+
+    def get_speed(self):
+        return self.MOVE_SPEED
     
     def _build_heading_bar(self):
         """
@@ -102,33 +102,80 @@ class Drone:
     def _set_key(self, key, value):
         if key in self._keys:
             self._keys[key] = value
+    
+    def face_point(self, target, dt):
+        """
+        Rotate the drone toward a world-space target at YAW_SPEED.
 
-    def update(self, dt, DESTINATION_POSITION=None, SPEED=30.0):
+        - Only yaw is affected; pitch/roll are untouched.
+        - The math is the inverse of the forward vector used in update():
+              forward_x = -sin(h)
+              forward_y =  cos(h)
+          so the desired yaw for a world-space direction (dx, dy) is
+              h = atan2(-dx, dy)     (in radians)
+
+        Returns True when the drone is already aligned (within one
+        frame's yaw step) so callers can optionally stop steering.
+        """
+        pos = self.position
+        dx = target.x - pos.x
+        dy = target.y - pos.y
+
+        # Vertical-only offset: don't spin in place.
+        if abs(dx) < 1e-4 and abs(dy) < 1e-4:
+            return True
+
+        desired_h = math.degrees(math.atan2(-dx, dy))
+        current_h = self.node.get_h()
+
+        # Shortest signed angular difference in (-180, 180]
+        diff = (desired_h - current_h + 180.0) % 360.0 - 180.0
+        max_step = self.YAW_SPEED * dt
+
+        if abs(diff) <= max_step:
+            self.node.set_h(desired_h)
+            return True
+
+        self.node.set_h(current_h + math.copysign(max_step, diff))
+        return False
+
+    def update(self, dt, DESTINATION_POSITION=None, SPEED=MOVE_SPEED):
         current_pos = self.position
         current_hpr = self.node.get_hpr()
 
-        # Handle Yaw (Q/E)
-        heading_change = 0.0
-        if self._keys["yaw_left"]:
-            heading_change += self.YAW_SPEED * dt
-        if self._keys["yaw_right"]:
-            heading_change -= self.YAW_SPEED * dt
+        # ---- Yaw control ------------------------------------------------
+        manual_yaw = self._keys["yaw_left"] or self._keys["yaw_right"]
+        any_key = any(self._keys.values())     # WASD, Q/E, space/control
 
-        new_h = current_hpr.x + heading_change
-        self.node.set_h(new_h)
+        if manual_yaw:
+            # Q/E explicitly rotate the drone
+            heading_change = 0.0
+            if self._keys["yaw_left"]:
+                heading_change += self.YAW_SPEED * dt
+            if self._keys["yaw_right"]:
+                heading_change -= self.YAW_SPEED * dt
+            self.node.set_h(current_hpr.x + heading_change)
 
-        #check if user is pressing any control keys
+        elif any_key:
+            # User is driving: do NOT auto-face. Keep current heading.
+            pass
+
+        elif DESTINATION_POSITION is not None:
+            # Idle autonomous flight: steer toward the destination.
+            self.face_point(Point3(*DESTINATION_POSITION), dt)
+
+        # Read the heading AFTER any of the above changed it.
+        new_h = self.node.get_h()
+
+        rad_h = math.radians(new_h)
+        forward_x = -math.sin(rad_h)
+        forward_y =  math.cos(rad_h)
+        right_x   =  math.cos(rad_h)
+        right_y   =  math.sin(rad_h)
+
         is_user_controlling = any(self._keys.values())
 
         if is_user_controlling:
-
-            # Calculate direction relative to heading (WASD)
-            rad_h = math.radians(new_h)
-            forward_x = -math.sin(rad_h)
-            forward_y = math.cos(rad_h)
-            right_x = math.cos(rad_h)
-            right_y = math.sin(rad_h)
-
             dx, dy, dz = 0.0, 0.0, 0.0
             if self._keys["forward"]:
                 dx += forward_x * self.MOVE_SPEED * dt
@@ -143,44 +190,57 @@ class Drone:
                 dx += right_x * self.MOVE_SPEED * dt
                 dy += right_y * self.MOVE_SPEED * dt
 
-            # Throttle / Altitude (Space/Control)
             if self._keys["up"]:
                 dz += self.ALTITUDE_SPEED * dt
             if self._keys["down"]:
                 dz -= self.ALTITUDE_SPEED * dt
 
-            # Apply manual position change
-            self.node.set_pos(Vec3(current_pos.x + dx, current_pos.y + dy, current_pos.z + dz))
+            self.node.set_pos(Vec3(current_pos.x + dx,
+                                   current_pos.y + dy,
+                                   current_pos.z + dz))
 
         else:
-            # Polar to Cartesian coords
-            dx = DESTINATION_POSITION[0] - self.position[0]
-            dy = DESTINATION_POSITION[1] - self.position[1]
-            dz = DESTINATION_POSITION[2] - self.position[2]
+            # Destination branch
+            if DESTINATION_POSITION is None:
+                return
 
-            # 2. Calculate horizontal distance
-            distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-            step = SPEED * dt
+            dx = DESTINATION_POSITION[0] - current_pos.x
+            dy = DESTINATION_POSITION[1] - current_pos.y
+            dz = DESTINATION_POSITION[2] - current_pos.z
 
-            # 3. Update horizontal position toward destination
-            if distance > step and distance != 0:
-                new_x = self.position[0] + (dx / distance) * step
-                new_y = self.position[1] + (dy / distance) * step
-                new_z = self.position[2] + (dz / distance) * step
+            horizontal_distance = math.sqrt(dx * dx + dy * dy)
+            if horizontal_distance > 1e-4:
+                to_target_x = dx / horizontal_distance
+                to_target_y = dy / horizontal_distance
             else:
-                new_x = DESTINATION_POSITION[0]
-                new_y = DESTINATION_POSITION[1]
-                new_z = DESTINATION_POSITION[2]
+                to_target_x = 0.0
+                to_target_y = 0.0
 
-            # 4. Handle vertical movement directly on self.altitude
-            if self._keys["up"]:
-                new_z += self.ALTITUDE_SPEED * dt
-            if self._keys["down"]:
-                new_z -= self.ALTITUDE_SPEED * dt
+            # Signed alignment: -1 (facing away) to +1 (facing target)
+            forward_dot = to_target_x * forward_x + to_target_y * forward_y
 
+            # No clamp: fly forward at full speed while the yaw catches up.
+            # If the destination is behind, forward_dot is negative and the drone
+            # briefly flies backward, then curves forward as it turns — matching
+            # how a real quadcopter would behave.
+            forward_speed = forward_dot * self.MOVE_SPEED
 
-            # 5. Update internal position state and Panda3D Node position
-            self.node.set_pos(Vec3(new_x, new_y, new_z))
+            step_x = forward_x * forward_speed * dt
+            step_y = forward_y * forward_speed * dt
+
+            # Don't overshoot horizontally
+            if horizontal_distance < math.hypot(step_x, step_y):
+                step_x = dx
+                step_y = dy
+
+            # Vertical: direct approach
+            vertical_step = dz
+            if abs(dz) > self.MOVE_SPEED * dt:
+                vertical_step = math.copysign(self.MOVE_SPEED * dt, dz)
+
+            self.node.set_pos(Vec3(current_pos.x + step_x,
+                                   current_pos.y + step_y,
+                                   current_pos.z + vertical_step))
 
     @property
     def position(self):
