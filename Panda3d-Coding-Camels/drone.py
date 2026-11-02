@@ -7,13 +7,10 @@ class Drone:
 
     # General parameters
     SCALE = 1.0
-    ALTITUDE_SPEED = 50.0
-    MOVE_SPEED = 35.0
+    ALTITUDE_SPEED = 8.0
+    MOVE_SPEED = 8.0
     YAW_SPEED = 90.0
 
-    # Circle parameters
-    RADIUS = 30.0
-    ANGULAR_SPEED = 30.0   # deg/sec
     HEADING_BAR_LENGTH = 8.0
     HEADING_BAR_RADIUS = 0.15  # how far forward of the model's origin the bar starts
 
@@ -25,7 +22,7 @@ class Drone:
 
         self.center = Vec3(STARTING_POSITION[0], STARTING_POSITION[1], 0.0)
         self.altitude = STARTING_POSITION[2]
-        self.node.set_pos(Vec3(self.center.x + self.RADIUS,
+        self.node.set_pos(Vec3(self.center.x,
                                self.center.y,
                                self.altitude))
         self._build_heading_bar()
@@ -43,6 +40,9 @@ class Drone:
             }
 
         self._angle = 0.0   # degrees along the circle
+
+    def get_speed(self):
+        return self.MOVE_SPEED
     
     def _build_heading_bar(self):
         """
@@ -169,12 +169,6 @@ class Drone:
                 new_x = DESTINATION_POSITION[0]
                 new_y = DESTINATION_POSITION[1]
                 new_z = DESTINATION_POSITION[2]
-
-            # 4. Handle vertical movement directly on self.altitude
-            if self._keys["up"]:
-                new_z += self.ALTITUDE_SPEED * dt
-            if self._keys["down"]:
-                new_z -= self.ALTITUDE_SPEED * dt
 
 
             # 5. Update internal position state and Panda3D Node position

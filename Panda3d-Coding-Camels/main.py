@@ -21,7 +21,6 @@ loadPrcFileData("", "model-cache-textures #f")
 
 STARTING_POSITION = [0, 30, 10]
 DESTINATION_POSITION = [0, 0, 0]
-SPEED = 2.0
 ELEVATION_OFFSET = 80.0
 
 
@@ -165,8 +164,10 @@ class main(ShowBase):
 
         self.drone = Drone(self.render, STARTING_POSITION)
 
+        print(self.drone.get_speed())
+
         # Initialize LIDAR after the drone has been created.
-        self.lidar = LidarController(self, SPEED)
+        self.lidar = LidarController(self, self.drone.get_speed())
 
         # Create randomly positioned obstacles with LIDAR collision volumes.
         self.obstacle_manager = ObstacleManager(self)
