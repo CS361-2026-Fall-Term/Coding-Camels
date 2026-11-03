@@ -9,7 +9,7 @@ from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from drone import Drone, DroneLabel
 from minimap import Minimap
-from lidar import LidarController, add_lidar_collision_box
+from lidar import LidarController, add_lidar_collision_box, add_lidar_collision_mask
 from obstacles import ObstacleManager
 from ground_collision import GroundHeightIndex
 import math
@@ -20,7 +20,7 @@ loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
 
 
-STARTING_POSITION = [100, 100, 100]
+STARTING_POSITION = [10, 10, 10]
 DESTINATION_POSITION = [0, 0, 0]
 ELEVATION_OFFSET = 80.0
 
@@ -83,6 +83,7 @@ class main(ShowBase):
         # ------------------------------------------------------------------
 
         terrain.set_collide_mask(CollisionNode.get_default_collide_mask())
+        add_lidar_collision_mask(terrain)
         my_traverser = CollisionTraverser()
         my_queue = CollisionHandlerQueue()
 
@@ -230,12 +231,15 @@ class main(ShowBase):
         self.status_label = OnscreenText(text="", style=1, fg=(1, 1, 1, 1), scale=0.05,
                         shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                         pos=(0.08, -0.28), align=TextNode.ALeft)
+        self.person_found_label = OnscreenText(
+                        text="", style=1, fg=(0.2, 1, 0.2, 1), scale=0.12,
+                        shadow=(0, 0, 0, 1), parent=self.aspect2d,
+                        pos=(0, 0), align=TextNode.ACenter)
 
         global entry
         entry = DirectEntry(
             scale=0.07, initialText="0,0,0", numLines=1,
             parent=base.a2dTopLeft,
-            suppressKeys=True,
             command=self.confirm_coord
         )
         entry.setPos(0.08, -0.12, -0.4)
@@ -293,9 +297,20 @@ class main(ShowBase):
                 self.drone.node.setZ(self.render, minimum_z)
 
     def confirm_coord(self, text=None):
+        entered_with_keyboard = text is not None
         if text is None:
             text = entry.get()
         entry["focus"] = 0
+        if entered_with_keyboard:
+            # DirectEntry handles Enter in the same event that invokes this
+            # command. Clear focus again after that event finishes so the
+            # entry cannot reclaim keyboard input for the following frame.
+            self.taskMgr.remove("release_destination_entry_focus")
+            self.taskMgr.doMethodLater(
+                0.01,
+                self.release_destination_entry_focus,
+                "release_destination_entry_focus"
+            )
         try:
             coords = [float(x.strip()) for x in text.split(",")]
             if len(coords) != 3:
@@ -324,21 +339,31 @@ class main(ShowBase):
         # Always keep the camera locked onto the drone node
         self.droneCamera.lookAt(self.drone.node)
 
+    def release_destination_entry_focus(self, task):
+        """Release keyboard focus after DirectEntry's Enter event completes."""
+        entry["focus"] = 0
+        entry.guiItem.setFocus(False)
+        return task.done
+
         '''This is causing a NameError, works without it?'''
     #   return task.cont if task else None
 
     def update(self, task):
         dt = globalClock.getDt()
 
-        # LIDAR now checks the intended path every frame.
-        # If no obstacle is detected, the existing Drone.update()
-        # handles normal destination movement.
-        # If an obstacle is detected, LIDAR temporarily handles
-        # navigation until the drone has cleared it.
+        # LIDAR stays enabled and follows the drone's yaw.
+        # Collision scans are coordinated with intended movement:
+        # rotation alone does not trigger a forward collision scan.
+        # Manual movement is stopped when an obstacle is too close,
+        # while autonomous movement can use the avoidance planner.
         previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
         self.keep_drone_above_ground()
-        self.obstacle_manager.constrain_movement(previous_position)
+        blocked_obstacle = self.obstacle_manager.constrain_movement(
+            previous_position
+        )
+        if blocked_obstacle is not None:
+            self.lidar.report_movement_blocked(blocked_obstacle)
 
         is_user_controlling = any(self.drone._keys.values())
         
@@ -346,7 +371,7 @@ class main(ShowBase):
         # Do not mark it as done while an avoidance maneuver or
         # standalone/search trajectory is still active.
         if (
-            not self.lidar.active
+            not self.lidar.route_active
             and not self.lidar.avoidance_active
             and not is_user_controlling
         ):

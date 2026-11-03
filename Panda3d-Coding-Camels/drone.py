@@ -139,11 +139,28 @@ class Drone:
         self.node.set_h(current_h + math.copysign(max_step, diff))
         return False
 
-    def update(self, dt, DESTINATION_POSITION=None, SPEED=MOVE_SPEED):
-        current_pos = self.position
-        current_hpr = self.node.get_hpr()
+    def has_translation_input(self):
+        """Return whether the user is requesting position movement."""
+        movement_keys = (
+            "forward", "backward", "left", "right", "up", "down"
+        )
+        for key in movement_keys:
+            if self._keys[key]:
+                return True
+        return False
 
-        # ---- Yaw control ------------------------------------------------
+    def get_forward_direction(self):
+        """Return the drone's horizontal forward direction from its yaw."""
+        heading = math.radians(self.node.get_h())
+        return Vec3(-math.sin(heading), math.cos(heading), 0)
+
+    def update_heading(self, dt, destination=None):
+        """
+        Update yaw without changing the drone's position.
+
+        Manual Q/E rotation takes priority. During autonomous flight, the
+        drone rotates toward its target and returns False until aligned.
+        """
         manual_yaw = self._keys["yaw_left"] or self._keys["yaw_right"]
         any_key = any(self._keys.values())     # WASD, Q/E, space/control
 
@@ -154,93 +171,96 @@ class Drone:
                 heading_change += self.YAW_SPEED * dt
             if self._keys["yaw_right"]:
                 heading_change -= self.YAW_SPEED * dt
-            self.node.set_h(current_hpr.x + heading_change)
+            self.node.set_h(self.node.get_h() + heading_change)
+            return True
 
-        elif any_key:
-            # User is driving: do NOT auto-face. Keep current heading.
-            pass
+        if any_key:
+            # Manual movement does not automatically change the drone's yaw.
+            return True
 
-        elif DESTINATION_POSITION is not None:
-            # Idle autonomous flight: steer toward the destination.
-            self.face_point(Point3(*DESTINATION_POSITION), dt)
+        if destination is not None:
+            if isinstance(destination, (list, tuple)):
+                target = Point3(destination[0], destination[1], destination[2])
+            else:
+                target = Point3(destination)
+            return self.face_point(target, dt)
 
-        # Read the heading AFTER any of the above changed it.
-        new_h = self.node.get_h()
+        return True
 
-        rad_h = math.radians(new_h)
-        forward_x = -math.sin(rad_h)
-        forward_y =  math.cos(rad_h)
-        right_x   =  math.cos(rad_h)
-        right_y   =  math.sin(rad_h)
+    def get_movement_delta(self, dt, DESTINATION_POSITION=None, SPEED=None):
+        """Calculate intended movement without applying it to the drone."""
+        if SPEED is None:
+            SPEED = self.MOVE_SPEED
 
-        is_user_controlling = any(self._keys.values())
+        current_pos = self.position
+        forward = self.get_forward_direction()
+        right = Vec3(forward.y, -forward.x, 0)
 
-        if is_user_controlling:
+        if any(self._keys.values()):
             dx, dy, dz = 0.0, 0.0, 0.0
             if self._keys["forward"]:
-                dx += forward_x * self.MOVE_SPEED * dt
-                dy += forward_y * self.MOVE_SPEED * dt
+                dx += forward.x * self.MOVE_SPEED * dt
+                dy += forward.y * self.MOVE_SPEED * dt
             if self._keys["backward"]:
-                dx -= forward_x * self.MOVE_SPEED * dt
-                dy -= forward_y * self.MOVE_SPEED * dt
+                dx -= forward.x * self.MOVE_SPEED * dt
+                dy -= forward.y * self.MOVE_SPEED * dt
             if self._keys["left"]:
-                dx -= right_x * self.MOVE_SPEED * dt
-                dy -= right_y * self.MOVE_SPEED * dt
+                dx -= right.x * self.MOVE_SPEED * dt
+                dy -= right.y * self.MOVE_SPEED * dt
             if self._keys["right"]:
-                dx += right_x * self.MOVE_SPEED * dt
-                dy += right_y * self.MOVE_SPEED * dt
+                dx += right.x * self.MOVE_SPEED * dt
+                dy += right.y * self.MOVE_SPEED * dt
 
             if self._keys["up"]:
                 dz += self.ALTITUDE_SPEED * dt
             if self._keys["down"]:
                 dz -= self.ALTITUDE_SPEED * dt
+            return Vec3(dx, dy, dz)
 
-            self.node.set_pos(Vec3(current_pos.x + dx,
-                                   current_pos.y + dy,
-                                   current_pos.z + dz))
+        if DESTINATION_POSITION is None:
+            return Vec3(0, 0, 0)
 
+        if isinstance(DESTINATION_POSITION, (list, tuple)):
+            target = Point3(
+                DESTINATION_POSITION[0],
+                DESTINATION_POSITION[1],
+                DESTINATION_POSITION[2]
+            )
         else:
-            # Destination branch
-            if DESTINATION_POSITION is None:
-                return
+            target = Point3(DESTINATION_POSITION)
 
-            dx = DESTINATION_POSITION[0] - current_pos.x
-            dy = DESTINATION_POSITION[1] - current_pos.y
-            dz = DESTINATION_POSITION[2] - current_pos.z
+        dx = target.x - current_pos.x
+        dy = target.y - current_pos.y
+        dz = target.z - current_pos.z
+        horizontal_distance = math.hypot(dx, dy)
 
-            horizontal_distance = math.sqrt(dx * dx + dy * dy)
-            if horizontal_distance > 1e-4:
-                to_target_x = dx / horizontal_distance
-                to_target_y = dy / horizontal_distance
-            else:
-                to_target_x = 0.0
-                to_target_y = 0.0
+        # Movement is along the drone's forward direction. update_heading()
+        # must report alignment before this autonomous movement is applied.
+        horizontal_step = min(SPEED * dt, horizontal_distance)
+        step_x = forward.x * horizontal_step
+        step_y = forward.y * horizontal_step
 
-            # Signed alignment: -1 (facing away) to +1 (facing target)
-            forward_dot = to_target_x * forward_x + to_target_y * forward_y
+        # Vertical movement is handled independently of yaw.
+        vertical_step = dz
+        if abs(vertical_step) > SPEED * dt:
+            vertical_step = math.copysign(SPEED * dt, vertical_step)
 
-            # No clamp: fly forward at full speed while the yaw catches up.
-            # If the destination is behind, forward_dot is negative and the drone
-            # briefly flies backward, then curves forward as it turns — matching
-            # how a real quadcopter would behave.
-            forward_speed = forward_dot * self.MOVE_SPEED
+        return Vec3(step_x, step_y, vertical_step)
 
-            step_x = forward_x * forward_speed * dt
-            step_y = forward_y * forward_speed * dt
+    def apply_movement(self, movement):
+        """Apply a previously calculated movement delta to the drone."""
+        current_pos = self.position
+        self.node.set_pos(current_pos + Vec3(movement))
 
-            # Don't overshoot horizontally
-            if horizontal_distance < math.hypot(step_x, step_y):
-                step_x = dx
-                step_y = dy
+    def update(self, dt, DESTINATION_POSITION=None, SPEED=MOVE_SPEED):
+        """Update heading, then move only after autonomous alignment."""
+        is_aligned = self.update_heading(dt, DESTINATION_POSITION)
+        if not is_aligned:
+            return Vec3(0, 0, 0)
 
-            # Vertical: direct approach
-            vertical_step = dz
-            if abs(dz) > self.MOVE_SPEED * dt:
-                vertical_step = math.copysign(self.MOVE_SPEED * dt, dz)
-
-            self.node.set_pos(Vec3(current_pos.x + step_x,
-                                   current_pos.y + step_y,
-                                   current_pos.z + vertical_step))
+        movement = self.get_movement_delta(dt, DESTINATION_POSITION, SPEED)
+        self.apply_movement(movement)
+        return movement
 
     @property
     def position(self):
