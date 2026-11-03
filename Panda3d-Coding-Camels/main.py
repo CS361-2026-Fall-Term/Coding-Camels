@@ -309,20 +309,23 @@ class main(ShowBase):
             print(f"Invalid input: {e}")
 
 
-        rad_h = math.radians(self.cam_heading)
-        rad_p = math.radians(self.cam_pitch)
-        cam_x = -self.cam_distance * math.cos(rad_p) * math.sin(rad_h)
-        cam_y = self.cam_distance * math.cos(rad_p) * math.cos(rad_h)
-        cam_z = self.cam_distance * math.sin(rad_p)
-        target_pos = self.drone.node.getPos()
+        ''' This section causing weird visual bugs when a new target destination is set,
+            commenting out for now '''
+     #   rad_h = math.radians(self.cam_heading)
+     #   rad_p = math.radians(self.cam_pitch)
+     #   cam_x = -self.cam_distance * math.cos(rad_p) * math.sin(rad_h)
+     #   cam_y = self.cam_distance * math.cos(rad_p) * math.cos(rad_h)
+     #   cam_z = self.cam_distance * math.sin(rad_p)
+     #   target_pos = self.drone.node.getPos()
 
-        # Set new camera position orbiting target
-        self.droneCamera.setPos(target_pos + Vec3(cam_y, cam_x, cam_z))
+     #   # Set new camera position orbiting target
+     #   self.droneCamera.setPos(target_pos + Vec3(cam_y, cam_x, cam_z))
 
         # Always keep the camera locked onto the drone node
         self.droneCamera.lookAt(self.drone.node)
 
-        return task.cont if task else None
+        '''This is causing a NameError, works without it?'''
+    #   return task.cont if task else None
 
     def update(self, task):
         dt = globalClock.getDt()
