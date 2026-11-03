@@ -141,5 +141,3 @@ deactivate
   - **Communications Manager:** Lauren Edwardsen
   - **Research Lead:** Jackson Fischer
   - **Team Leader:** Ella Burkle
-
-push to main
