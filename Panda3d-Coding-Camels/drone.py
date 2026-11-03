@@ -161,8 +161,15 @@ class Drone:
             pass
 
         elif DESTINATION_POSITION is not None:
-            # Idle autonomous flight: steer toward the destination.
-            self.face_point(Point3(*DESTINATION_POSITION), dt)
+            # Rotate toward the destination before moving.
+            is_facing_target = self.face_point(
+                Point3(*DESTINATION_POSITION),
+                dt
+            )
+
+            # Wait until the drone is fully facing the destination.
+            if not is_facing_target:
+                return
 
         # Read the heading AFTER any of the above changed it.
         new_h = self.node.get_h()
