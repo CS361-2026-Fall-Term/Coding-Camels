@@ -240,7 +240,6 @@ class main(ShowBase):
         entry = DirectEntry(
             scale=0.07, initialText="0,0,0", numLines=1,
             parent=base.a2dTopLeft,
-            suppressKeys=True,
             command=self.confirm_coord
         )
         entry.setPos(0.08, -0.12, -0.4)
@@ -298,9 +297,20 @@ class main(ShowBase):
                 self.drone.node.setZ(self.render, minimum_z)
 
     def confirm_coord(self, text=None):
+        entered_with_keyboard = text is not None
         if text is None:
             text = entry.get()
         entry["focus"] = 0
+        if entered_with_keyboard:
+            # DirectEntry handles Enter in the same event that invokes this
+            # command. Clear focus again after that event finishes so the
+            # entry cannot reclaim keyboard input for the following frame.
+            self.taskMgr.remove("release_destination_entry_focus")
+            self.taskMgr.doMethodLater(
+                0.01,
+                self.release_destination_entry_focus,
+                "release_destination_entry_focus"
+            )
         try:
             coords = [float(x.strip()) for x in text.split(",")]
             if len(coords) != 3:
@@ -328,6 +338,12 @@ class main(ShowBase):
 
         # Always keep the camera locked onto the drone node
         self.droneCamera.lookAt(self.drone.node)
+
+    def release_destination_entry_focus(self, task):
+        """Release keyboard focus after DirectEntry's Enter event completes."""
+        entry["focus"] = 0
+        entry.guiItem.setFocus(False)
+        return task.done
 
         '''This is causing a NameError, works without it?'''
     #   return task.cont if task else None
