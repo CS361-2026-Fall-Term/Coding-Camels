@@ -27,7 +27,6 @@ class Drone:
         self.node.set_pos(Vec3(self.center.x,
                                self.center.y,
                                self.altitude))
-        self._build_heading_bar()
 
         # Key state tracking map
         self._keys = {
@@ -51,36 +50,6 @@ class Drone:
     def get_speed(self):
         return self.MOVE_SPEED
     
-    def _build_heading_bar(self):
-        """
-        A bar attached to the drone that always points along the drone's
-        local +Y (nose) direction. Because it's parented to self.node,
-        yaw/position updates are inherited automatically.
-        """
-        lines = LineSegs()
-        lines.setColor(1.0, 1.0, 0.0, 1.0)   # yellow
-        lines.setThickness(4)
-
-        start = Vec3(0, self.HEADING_BAR_RADIUS, 0)
-        end   = Vec3(0, self.HEADING_BAR_LENGTH, 0)
-
-        # Main shaft
-        lines.moveTo(start)
-        lines.drawTo(end)
-
-        # Optional arrowhead in the XY plane (nose direction = +Y)
-        head = 1.0
-        wing = 0.6
-        lines.moveTo(end)
-        lines.drawTo(end + Vec3( wing, -head, 0))
-        lines.moveTo(end)
-        lines.drawTo(end + Vec3(-wing, -head, 0))
-
-        self.heading_bar = self.node.attachNewNode(lines.create())
-        self.heading_bar.setLightOff()
-        self.heading_bar.setBin("fixed", 90)      # draw above the model
-        self.heading_bar.setDepthTest(False)
-
     def bind_keys(self, acceptor):
         # Movement controls (WASD)
         acceptor.accept("w",      self._set_key, ["forward", True])
@@ -316,23 +285,28 @@ class Drone:
 class DroneLabel:
     """A text label that floats next to a node and faces the camera."""
 
-    OFFSET = Vec3(0, 0, 2)   # how far above the drone to sit
+    OFFSET = Vec3(0, 0, 2)
 
-    def __init__(self, parent, target):
-        self.target = target                       # a NodePath
+    def __init__(self, parent, target, terrain_z_fn=None):
+        self.target = target
+        self.terrain_z_fn = terrain_z_fn   # callable(x, y) -> terrain world z, or None
         self.node = TextNode("drone-label")
         self.node.setText("")
         self.node.setAlign(TextNode.ACenter)
         self.node.setTextColor(1, 1, 1, 1)
 
         self.np = parent.attach_new_node(self.node)
-        self.np.setScale(1)                        # size of label
-        self.np.setBillboardPointEye()             # always face the camera
+        self.np.setScale(1)
+        self.np.setBillboardPointEye()
         self.np.setLightOff()
-        self.np.setBin("fixed", 100)               # draw on top of the sphere
+        self.np.setBin("fixed", 100)
         self.np.setDepthTest(False)
 
     def update(self):
         self.np.set_pos(self.target.get_pos() + self.OFFSET)
         p = self.target.get_pos()
-        self.node.setText(f"({p.x:.1f}, {p.y:.1f}, {p.z:.1f})")
+        if self.terrain_z_fn is not None:
+            clearance = p.z - self.terrain_z_fn(p.x, p.y)
+            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, +{clearance:.1f})")
+        else:
+            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, {p.z:.1f})")

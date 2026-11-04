@@ -22,7 +22,7 @@ loadPrcFileData("", "model-cache-textures #f")
 
 STARTING_POSITION = [0, 0, 0]
 DESTINATION_POSITION = [0, 0, 0]
-TERRAIN_CLEARANCE = 50.0   # world units above terrain for every waypoint
+TERRAIN_CLEARANCE = 30.0   # world units above terrain for every waypoint
 ELEVATION_OFFSET = 80.0
 
 
@@ -232,10 +232,16 @@ class main(ShowBase):
                 shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                 pos=(0.08, -0.44 - 0.04), align=TextNode.ALeft)
         self.queue_label = OnscreenText(
-            text="Queue: []", style=1, fg=(1, 1, 1, 1), scale=0.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.52), align=TextNode.ALeft,
-        )
+                text="Queue: []", style=1, fg=(1, 1, 1, 1), scale=.05,
+                shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
+                pos=(0.08, -0.50 - 0.04), align=TextNode.ALeft,
+            )
+        self.inst5 = OnscreenText(
+                text=f"Waypoints: +{TERRAIN_CLEARANCE:.0f} AGL",
+                style=1, fg=(1, 1, 1, 1), scale=.05,
+                shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
+                pos=(0.08, -0.56 - 0.04), align=TextNode.ALeft,
+                )
 
         self.cam_distance = 20.0
         self.cam_heading = 0.0
@@ -243,7 +249,7 @@ class main(ShowBase):
         self.last_mouse_pos = None
 
         self.drone.bind_keys(self)
-        self.drone_label = DroneLabel(self.render, self.drone.node)
+        self.drone_label = DroneLabel(self.render, self.drone.node, self.get_terrain_z)
 
         # ------------------------------------------------------------------
         # INITIAL ROUTE
@@ -276,19 +282,22 @@ class main(ShowBase):
             clearance = TERRAIN_CLEARANCE
         return (x, y, self.get_terrain_z(x, y) + clearance)
 
+    def _format_waypoint(self, wp):
+        """Show (x, y) plus clearance above terrain instead of world z."""
+        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
+        return f"({wp.x:.1f}, {wp.y:.1f}, +{clearance:.1f})"
+
     def _sync_destination_from_queue(self):
         global DESTINATION_POSITION
         wp = self.drone.current_waypoint
         if wp is not None:
             DESTINATION_POSITION = [wp.x, wp.y, wp.z]
-            self.inst4.setText(f"Destination: ({wp.x:.1f}, {wp.y:.1f}, {wp.z:.1f})")
+            self.inst4.setText(f"Destination: {self._format_waypoint(wp)}")
         else:
             p = self.drone.position
             DESTINATION_POSITION = [p.x, p.y, p.z]
             self.inst4.setText("Destination: (queue empty)")
-        formatted = [
-            f"({p.x:.1f},{p.y:.1f},{p.z:.1f})" for p in self.drone.waypoints
-        ]
+        formatted = [self._format_waypoint(p) for p in self.drone.waypoints]
         self.queue_label.setText("Queue: [" + ", ".join(formatted) + "]")
 
     def _refresh_waypoint_markers(self):
@@ -319,7 +328,7 @@ class main(ShowBase):
 
     def _load_initial_route(self):
         """Populate the drone's waypoint queue with a starting patrol."""
-        route = [(100, 100), (100, -100), (-100, -100), (-100, 100)]
+        route = [(50, 50), (50, -50), (-50, -50), (-50, 50), (PERSON_X_POSITION, PERSON_Y_POSITION)] #Add a waypoint over person
         # Set z value to at least TERRAIN_CLEARANCE above terrain
         for x, y in route:
             self.drone.enqueue_waypoint(self._snapped_waypoint(x, y))
