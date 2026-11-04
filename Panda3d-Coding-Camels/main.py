@@ -20,7 +20,7 @@ loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
 
 
-STARTING_POSITION = [10, 10, 10]
+STARTING_POSITION = [15, 15, 15]
 DESTINATION_POSITION = [0, 0, 0]
 ELEVATION_OFFSET = 80.0
 
