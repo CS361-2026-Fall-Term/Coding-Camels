@@ -43,6 +43,11 @@ class Drone:
 
         self._angle = 0.0   # degrees along the circle
 
+        # Waypoint queue: FIFO list of Point3 targets.
+        self.waypoints: list[Point3] = []
+        # Distance (world units) at which a waypoint is considered reached.
+        self.WAYPOINT_THRESHOLD = 0.5
+
     def get_speed(self):
         return self.MOVE_SPEED
     
@@ -178,14 +183,52 @@ class Drone:
             # Manual movement does not automatically change the drone's yaw.
             return True
 
-        if destination is not None:
-            if isinstance(destination, (list, tuple)):
-                target = Point3(destination[0], destination[1], destination[2])
-            else:
-                target = Point3(destination)
+        if destination is not None or self.current_waypoint is not None:
+            target = self.current_waypoint
+            if target is None:
+                return Vec3(0, 0, 0)
             return self.face_point(target, dt)
 
         return True
+
+
+
+    # Waypoint methods
+    def enqueue_waypoint(self, position):
+        """Add a world-space Point3 to the end of the queue."""
+        if isinstance(position, Point3):
+            point = Point3(position)
+        else:
+            point = Point3(position[0], position[1], position[2])
+        self.waypoints.append(point)
+
+    def clear_waypoints(self):
+        self.waypoints.clear()
+
+    @property
+    def current_waypoint(self):
+        """The next waypoint to fly toward, or None if the queue is empty."""
+        return self.waypoints[0] if self.waypoints else None
+
+    def waypoint_reached(self, threshold=None):
+        """True if the drone is within threshold of the current waypoint."""
+        if not self.waypoints:
+            return False
+        if threshold is None:
+            threshold = self.WAYPOINT_THRESHOLD
+        target = self.waypoints[0]
+        return (self.position - target).length() < threshold
+
+    def advance_waypoint(self):
+        """Drop the front waypoint. Returns the new current waypoint or None."""
+        if self.waypoints:
+            self.waypoints.pop(0)
+        return self.current_waypoint
+
+    def has_waypoints(self):
+        return bool(self.waypoints)
+
+
 
     def get_movement_delta(self, dt, DESTINATION_POSITION=None, SPEED=None):
         """Calculate intended movement without applying it to the drone."""
@@ -217,17 +260,11 @@ class Drone:
                 dz -= self.ALTITUDE_SPEED * dt
             return Vec3(dx, dy, dz)
 
-        if DESTINATION_POSITION is None:
+        target = self.current_waypoint
+        # If no target, drone idles
+        if target is None:
             return Vec3(0, 0, 0)
 
-        if isinstance(DESTINATION_POSITION, (list, tuple)):
-            target = Point3(
-                DESTINATION_POSITION[0],
-                DESTINATION_POSITION[1],
-                DESTINATION_POSITION[2]
-            )
-        else:
-            target = Point3(DESTINATION_POSITION)
 
         dx = target.x - current_pos.x
         dy = target.y - current_pos.y
@@ -289,7 +326,7 @@ class DroneLabel:
         self.node.setTextColor(1, 1, 1, 1)
 
         self.np = parent.attach_new_node(self.node)
-        self.np.setScale(2)                        # tune to taste
+        self.np.setScale(1)                        # size of label
         self.np.setBillboardPointEye()             # always face the camera
         self.np.setLightOff()
         self.np.setBin("fixed", 100)               # draw on top of the sphere
