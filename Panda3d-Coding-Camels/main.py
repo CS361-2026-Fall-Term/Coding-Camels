@@ -23,6 +23,8 @@ loadPrcFileData("", "model-cache-textures #f")
 STARTING_POSITION = [0, 0, 0]
 DESTINATION_POSITION = [0, 0, 0]
 TERRAIN_CLEARANCE = 30.0   # world units above terrain for every waypoint
+# implement a check into waypoint/search algorithm based on Lauren's PBI so that the drone
+# is never aiming for a destination that is below ground.
 ELEVATION_OFFSET = 80.0
 
 
