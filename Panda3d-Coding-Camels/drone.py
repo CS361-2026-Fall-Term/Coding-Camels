@@ -27,7 +27,6 @@ class Drone:
         self.node.set_pos(Vec3(self.center.x,
                                self.center.y,
                                self.altitude))
-        self._build_heading_bar()
 
         # Key state tracking map
         self._keys = {
@@ -43,39 +42,14 @@ class Drone:
 
         self._angle = 0.0   # degrees along the circle
 
+        # Waypoint queue: FIFO list of Point3 targets.
+        self.waypoints: list[Point3] = []
+        # Distance (world units) at which a waypoint is considered reached.
+        self.WAYPOINT_THRESHOLD = 0.5
+
     def get_speed(self):
         return self.MOVE_SPEED
     
-    def _build_heading_bar(self):
-        """
-        A bar attached to the drone that always points along the drone's
-        local +Y (nose) direction. Because it's parented to self.node,
-        yaw/position updates are inherited automatically.
-        """
-        lines = LineSegs()
-        lines.setColor(1.0, 1.0, 0.0, 1.0)   # yellow
-        lines.setThickness(4)
-
-        start = Vec3(0, self.HEADING_BAR_RADIUS, 0)
-        end   = Vec3(0, self.HEADING_BAR_LENGTH, 0)
-
-        # Main shaft
-        lines.moveTo(start)
-        lines.drawTo(end)
-
-        # Optional arrowhead in the XY plane (nose direction = +Y)
-        head = 1.0
-        wing = 0.6
-        lines.moveTo(end)
-        lines.drawTo(end + Vec3( wing, -head, 0))
-        lines.moveTo(end)
-        lines.drawTo(end + Vec3(-wing, -head, 0))
-
-        self.heading_bar = self.node.attachNewNode(lines.create())
-        self.heading_bar.setLightOff()
-        self.heading_bar.setBin("fixed", 90)      # draw above the model
-        self.heading_bar.setDepthTest(False)
-
     def bind_keys(self, acceptor):
         # Movement controls (WASD)
         acceptor.accept("w",      self._set_key, ["forward", True])
@@ -178,14 +152,52 @@ class Drone:
             # Manual movement does not automatically change the drone's yaw.
             return True
 
-        if destination is not None:
-            if isinstance(destination, (list, tuple)):
-                target = Point3(destination[0], destination[1], destination[2])
-            else:
-                target = Point3(destination)
+        if destination is not None or self.current_waypoint is not None:
+            target = self.current_waypoint
+            if target is None:
+                return Vec3(0, 0, 0)
             return self.face_point(target, dt)
 
         return True
+
+
+
+    # Waypoint methods
+    def enqueue_waypoint(self, position):
+        """Add a world-space Point3 to the end of the queue."""
+        if isinstance(position, Point3):
+            point = Point3(position)
+        else:
+            point = Point3(position[0], position[1], position[2])
+        self.waypoints.append(point)
+
+    def clear_waypoints(self):
+        self.waypoints.clear()
+
+    @property
+    def current_waypoint(self):
+        """The next waypoint to fly toward, or None if the queue is empty."""
+        return self.waypoints[0] if self.waypoints else None
+
+    def waypoint_reached(self, threshold=None):
+        """True if the drone is within threshold of the current waypoint."""
+        if not self.waypoints:
+            return False
+        if threshold is None:
+            threshold = self.WAYPOINT_THRESHOLD
+        target = self.waypoints[0]
+        return (self.position - target).length() < threshold
+
+    def advance_waypoint(self):
+        """Drop the front waypoint. Returns the new current waypoint or None."""
+        if self.waypoints:
+            self.waypoints.pop(0)
+        return self.current_waypoint
+
+    def has_waypoints(self):
+        return bool(self.waypoints)
+
+
 
     def get_movement_delta(self, dt, DESTINATION_POSITION=None, SPEED=None):
         """Calculate intended movement without applying it to the drone."""
@@ -217,17 +229,11 @@ class Drone:
                 dz -= self.ALTITUDE_SPEED * dt
             return Vec3(dx, dy, dz)
 
-        if DESTINATION_POSITION is None:
+        target = self.current_waypoint
+        # If no target, drone idles
+        if target is None:
             return Vec3(0, 0, 0)
 
-        if isinstance(DESTINATION_POSITION, (list, tuple)):
-            target = Point3(
-                DESTINATION_POSITION[0],
-                DESTINATION_POSITION[1],
-                DESTINATION_POSITION[2]
-            )
-        else:
-            target = Point3(DESTINATION_POSITION)
 
         dx = target.x - current_pos.x
         dy = target.y - current_pos.y
@@ -279,23 +285,28 @@ class Drone:
 class DroneLabel:
     """A text label that floats next to a node and faces the camera."""
 
-    OFFSET = Vec3(0, 0, 2)   # how far above the drone to sit
+    OFFSET = Vec3(0, 0, 2)
 
-    def __init__(self, parent, target):
-        self.target = target                       # a NodePath
+    def __init__(self, parent, target, terrain_z_fn=None):
+        self.target = target
+        self.terrain_z_fn = terrain_z_fn   # callable(x, y) -> terrain world z, or None
         self.node = TextNode("drone-label")
         self.node.setText("")
         self.node.setAlign(TextNode.ACenter)
         self.node.setTextColor(1, 1, 1, 1)
 
         self.np = parent.attach_new_node(self.node)
-        self.np.setScale(2)                        # tune to taste
-        self.np.setBillboardPointEye()             # always face the camera
+        self.np.setScale(1)
+        self.np.setBillboardPointEye()
         self.np.setLightOff()
-        self.np.setBin("fixed", 100)               # draw on top of the sphere
+        self.np.setBin("fixed", 100)
         self.np.setDepthTest(False)
 
     def update(self):
         self.np.set_pos(self.target.get_pos() + self.OFFSET)
         p = self.target.get_pos()
-        self.node.setText(f"({p.x:.1f}, {p.y:.1f}, {p.z:.1f})")
+        if self.terrain_z_fn is not None:
+            clearance = p.z - self.terrain_z_fn(p.x, p.y)
+            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, +{clearance:.1f})")
+        else:
+            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, {p.z:.1f})")

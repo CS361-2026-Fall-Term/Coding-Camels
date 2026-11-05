@@ -20,8 +20,9 @@ loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
 
 
-STARTING_POSITION = [10, 10, 10]
+STARTING_POSITION = [0, 0, 0]
 DESTINATION_POSITION = [0, 0, 0]
+TERRAIN_CLEARANCE = 30.0   # world units above terrain for every waypoint
 ELEVATION_OFFSET = 80.0
 
 
@@ -84,42 +85,16 @@ class main(ShowBase):
 
         terrain.set_collide_mask(CollisionNode.get_default_collide_mask())
         add_lidar_collision_mask(terrain)
-        my_traverser = CollisionTraverser()
-        my_queue = CollisionHandlerQueue()
+        self._traverser = CollisionTraverser()
+        self._queue = CollisionHandlerQueue()
 
-        # Setup the ray node and attach it to render (do this once during init)
-        ray_node = CollisionNode("z_picker_ray")
-        ray_node.setIntoCollideMask(BitMask32.allOff())
-        ray_solid = CollisionRay()
-        ray_node.add_solid(ray_solid)
-        ray_np = self.render.attach_new_node(ray_node)
+        self._ray_node = CollisionNode("z_picker_ray")
+        self._ray_node.setIntoCollideMask(BitMask32.allOff())
+        self._ray_solid = CollisionRay()
+        self._ray_node.add_solid(self._ray_solid)
+        self._ray_np = self.render.attach_new_node(self._ray_node)
 
-        # Register the ray with the traverser
-        my_traverser.add_collider(ray_np, my_queue)
-
-        #  Function to query the Z coordinate at any given X and Y
-        def get_z_height(x, y):
-            # Position the ray high above the target coordinates, pointing straight down
-            ray_solid.set_origin(Point3(x, y, 1000.0))
-            ray_solid.set_direction(Vec3(0, 0, -1))
-
-            # Run the collision test against the scene
-            my_traverser.traverse(self.render)
-
-            if my_queue.get_num_entries() > 0:
-                # Sort so the highest surface hit is first
-                print("collision detected for the z coordinate for the person position")
-                my_queue.sort_entries()
-                entry = my_queue.get_entry(0)
-
-                # Extract the exact 3D point of impact relative to world space
-                hit_point = entry.get_surface_point(self.render)
-
-                # Return the Z coordinate
-                return hit_point.get_z()
-
-            # Return None if the ray missed the object entirely
-            return 0
+        self._traverser.add_collider(self._ray_np, self._queue)
 
         # ------------------------------------------------------------------
         # MISSING PERSON MODEL
@@ -144,7 +119,7 @@ class main(ShowBase):
 
         person.setMaterial(person_material, 1)
         self.personModel.reparentTo(self.render)
-        PERSON_Z_POSITION = get_z_height(PERSON_X_POSITION,PERSON_Y_POSITION)
+        PERSON_Z_POSITION = self.get_terrain_z(PERSON_X_POSITION,PERSON_Y_POSITION)
         self.personModel.setPos(PERSON_X_POSITION, PERSON_Y_POSITION, PERSON_Z_POSITION)
         self.personModel.setHpr(0, 90, 0)
         self.personModel.setScale(5.0)
@@ -184,6 +159,7 @@ class main(ShowBase):
         self.ground_xy = None
         self.ground_height = None
         self.keep_drone_above_ground()
+
 
         # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, self.drone.get_speed())
@@ -255,6 +231,17 @@ class main(ShowBase):
         self.inst4 = OnscreenText(text=f"Destination: {DESTINATION_POSITION}", style=1, fg=(1, 1, 1, 1), scale=.05,
                 shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
                 pos=(0.08, -0.44 - 0.04), align=TextNode.ALeft)
+        self.queue_label = OnscreenText(
+                text="Queue: []", style=1, fg=(1, 1, 1, 1), scale=.05,
+                shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
+                pos=(0.08, -0.50 - 0.04), align=TextNode.ALeft,
+            )
+        self.inst5 = OnscreenText(
+                text=f"Waypoints: +{TERRAIN_CLEARANCE:.0f} AGL",
+                style=1, fg=(1, 1, 1, 1), scale=.05,
+                shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
+                pos=(0.08, -0.56 - 0.04), align=TextNode.ALeft,
+                )
 
         self.cam_distance = 20.0
         self.cam_heading = 0.0
@@ -262,9 +249,91 @@ class main(ShowBase):
         self.last_mouse_pos = None
 
         self.drone.bind_keys(self)
-        self.drone_label = DroneLabel(self.render, self.drone.node)
+        self.drone_label = DroneLabel(self.render, self.drone.node, self.get_terrain_z)
+
+        # ------------------------------------------------------------------
+        # INITIAL ROUTE
+        #
+        # Seed the drone's waypoint queue so it begins flying a patrol
+        # immediately. Waypoints are world-space (x, y, z); if you want
+        # terrain-relative heights, use get_z_height() here.
+        # ------------------------------------------------------------------
+        self._waypoint_markers = []
+        self._load_initial_route()
 
         self.taskMgr.add(self.update, "update")
+
+        # Always keep the camera locked onto the drone node
+        self.droneCamera.lookAt(self.drone.node)
+
+        #  Function to query the Z coordinate at any given X and Y
+    def get_terrain_z(self, x, y):
+        """World-space z of the terrain at (x, y). Returns 0 if the ray misses."""
+        self._ray_solid.set_origin(Point3(x, y, 1000.0))
+        self._ray_solid.set_direction(Vec3(0, 0, -1))
+        self._traverser.traverse(self.render)
+        if self._queue.get_num_entries() > 0:
+            self._queue.sort_entries()
+            return self._queue.get_entry(0).get_surface_point(self.render).get_z()
+        return 0.0
+
+    def _snapped_waypoint(self, x, y, clearance=None):
+        if clearance is None:
+            clearance = TERRAIN_CLEARANCE
+        return (x, y, self.get_terrain_z(x, y) + clearance)
+
+    def _format_waypoint(self, wp):
+        """Show (x, y) plus clearance above terrain instead of world z."""
+        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
+        return f"({wp.x:.1f}, {wp.y:.1f}, +{clearance:.1f})"
+
+    def _sync_destination_from_queue(self):
+        global DESTINATION_POSITION
+        wp = self.drone.current_waypoint
+        if wp is not None:
+            DESTINATION_POSITION = [wp.x, wp.y, wp.z]
+            self.inst4.setText(f"Destination: {self._format_waypoint(wp)}")
+        else:
+            p = self.drone.position
+            DESTINATION_POSITION = [p.x, p.y, p.z]
+            self.inst4.setText("Destination: (queue empty)")
+        formatted = [self._format_waypoint(p) for p in self.drone.waypoints]
+        self.queue_label.setText("Queue: [" + ", ".join(formatted) + "]")
+
+    def _refresh_waypoint_markers(self):
+        """Draw a green sphere at every queued waypoint; highlight the current one."""
+        # Tear down old markers first.
+        if getattr(self, "_waypoint_markers", None):
+            for marker in self._waypoint_markers:
+                marker.removeNode()
+        self._waypoint_markers = []
+
+        # Load the sphere model once and reuse it for every marker.
+        if not hasattr(self, "_waypoint_sphere_model"):
+            self._waypoint_sphere_model = self.loader.loadModel("assets/sphere.obj")
+            self._waypoint_sphere_model.setScale(1.5)
+            self._waypoint_sphere_model.setLightOff()
+            self._waypoint_sphere_model.setTwoSided(True)
+
+        for i, wp in enumerate(self.drone.waypoints):
+            marker = self._waypoint_sphere_model.copyTo(self.render)
+            marker.setPos(wp)
+            if i == 0:
+                # Front of queue = the drone's current target.
+                marker.setColor(1.0, 1.0, 0.0, 1.0)   # yellow
+            else:
+                marker.setColor(0.0, 1.0, 0.0, 1.0)   # green
+            marker.setTag("object_type", "waypoint_marker")
+            self._waypoint_markers.append(marker)
+
+    def _load_initial_route(self):
+        """Populate the drone's waypoint queue with a starting patrol."""
+        route = [(50, 50), (50, -50), (-50, -50), (-50, 50), (PERSON_X_POSITION, PERSON_Y_POSITION)] #Add a waypoint over person
+        # Set z value to at least TERRAIN_CLEARANCE above terrain
+        for x, y in route:
+            self.drone.enqueue_waypoint(self._snapped_waypoint(x, y))
+        self._sync_destination_from_queue()
+        self._refresh_waypoint_markers()
 
     def keep_drone_above_ground(self):
         """Clamp the drone's bottom to terrain after any movement source."""
@@ -302,9 +371,6 @@ class main(ShowBase):
             text = entry.get()
         entry["focus"] = 0
         if entered_with_keyboard:
-            # DirectEntry handles Enter in the same event that invokes this
-            # command. Clear focus again after that event finishes so the
-            # entry cannot reclaim keyboard input for the following frame.
             self.taskMgr.remove("release_destination_entry_focus")
             self.taskMgr.doMethodLater(
                 0.01,
@@ -315,29 +381,22 @@ class main(ShowBase):
             coords = [float(x.strip()) for x in text.split(",")]
             if len(coords) != 3:
                 print(ValueError("Please enter exactly three coordinates."))
-            global DESTINATION_POSITION
-            DESTINATION_POSITION = coords
+                return
+            x, y, z = coords
+            # Treat the entered z as clearance above terrain. If you'd rather
+            # ignore the entered z and use the constant, drop the `- z` part.
+            waypoint = self._snapped_waypoint(x, y, z if z > 0 else TERRAIN_CLEARANCE)
+            self.drone.enqueue_waypoint(waypoint)
+
             self.drone_is_done = False
-            self.inst4.setText(f"Destination: {DESTINATION_POSITION}")
-            print(f"Destination position set to: {DESTINATION_POSITION}")
+            self._sync_destination_from_queue()
+            self._refresh_waypoint_markers()
+            print(f"Enqueued waypoint: {coords}. Queue length: {len(self.drone.waypoints)}")
         except ValueError as e:
             print(f"Invalid input: {e}")
 
 
-        ''' This section causing weird visual bugs when a new target destination is set,
-            commenting out for now '''
-     #   rad_h = math.radians(self.cam_heading)
-     #   rad_p = math.radians(self.cam_pitch)
-     #   cam_x = -self.cam_distance * math.cos(rad_p) * math.sin(rad_h)
-     #   cam_y = self.cam_distance * math.cos(rad_p) * math.cos(rad_h)
-     #   cam_z = self.cam_distance * math.sin(rad_p)
-     #   target_pos = self.drone.node.getPos()
 
-     #   # Set new camera position orbiting target
-     #   self.droneCamera.setPos(target_pos + Vec3(cam_y, cam_x, cam_z))
-
-        # Always keep the camera locked onto the drone node
-        self.droneCamera.lookAt(self.drone.node)
 
     def release_destination_entry_focus(self, task):
         """Release keyboard focus after DirectEntry's Enter event completes."""
@@ -345,40 +404,36 @@ class main(ShowBase):
         entry.guiItem.setFocus(False)
         return task.done
 
-        '''This is causing a NameError, works without it?'''
-    #   return task.cont if task else None
 
     def update(self, task):
         dt = globalClock.getDt()
 
-        # LIDAR stays enabled and follows the drone's yaw.
-        # Collision scans are coordinated with intended movement:
-        # rotation alone does not trigger a forward collision scan.
-        # Manual movement is stopped when an obstacle is too close,
-        # while autonomous movement can use the avoidance planner.
         previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
         self.keep_drone_above_ground()
-        blocked_obstacle = self.obstacle_manager.constrain_movement(
-            previous_position
-        )
+        blocked_obstacle = self.obstacle_manager.constrain_movement(previous_position)
         if blocked_obstacle is not None:
             self.lidar.report_movement_blocked(blocked_obstacle)
 
         is_user_controlling = any(self.drone._keys.values())
-        
-        # Check whether the drone has reached its normal destination.
-        # Do not mark it as done while an avoidance maneuver or
-        # standalone/search trajectory is still active.
+
+        # Pop reached waypoints (only when we're not being manually flown).
+        popped = False
+        if not is_user_controlling and not self.lidar.avoidance_active:
+            while self.drone.has_waypoints() and self.drone.waypoint_reached():
+                self.drone.advance_waypoint()
+                popped = True
+        if popped:
+            self._sync_destination_from_queue()
+            self._refresh_waypoint_markers()
+        # Existing "arrived at final destination" check. With a queue, the
+        # route is done only once the queue is empty.
         if (
             not self.lidar.route_active
             and not self.lidar.avoidance_active
             and not is_user_controlling
         ):
-            drone_pos = self.drone.node.getPos()
-            destination = Point3(*DESTINATION_POSITION)
-            distance = (drone_pos - destination).length()
-            if distance < 0.1 and not self.drone_is_done:
+            if not self.drone.has_waypoints():
                 self.drone_is_done = True
 
         self.drone_label.update()
