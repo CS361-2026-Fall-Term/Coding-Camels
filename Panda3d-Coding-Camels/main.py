@@ -86,7 +86,6 @@ class main(ShowBase):
         # ------------------------------------------------------------------
 
         terrain.set_collide_mask(CollisionNode.get_default_collide_mask())
-        #add_lidar_collision_mask(terrain) # <--- Causing massive lag because LIDAR is called constantly
         self._traverser = CollisionTraverser()
         self._queue = CollisionHandlerQueue()
 
