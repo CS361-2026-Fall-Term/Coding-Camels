@@ -11,6 +11,7 @@ from ui.hud import HUD
 from ui.minimap import Minimap
 from ui.lidar_corridor_visual import LidarCorridorVisual
 from ui.person_cone_visual import PersonConeVisual
+from ui.waypoint_markers import WaypointMarkers
 from sensing.lidar import LidarController
 from world.collision_masks import add_lidar_collision_box 
 from world.obstacles import ObstacleManager
@@ -252,13 +253,13 @@ class main(ShowBase):
         # immediately. Waypoints are world-space (x, y, z); if you want
         # terrain-relative heights, use get_z_height() here.
         # ------------------------------------------------------------------
-        self._waypoint_markers = []
+        self.waypoint_markers = WaypointMarkers(self.render, self.loader)
         self._load_initial_route()
-
-        self.taskMgr.add(self.update, "update")
 
         # Always keep the camera locked onto the drone node
         self.droneCamera.lookAt(self.drone.node)
+
+        self.taskMgr.add(self.update, "update")
 
         #  Function to query the Z coordinate at any given X and Y
     def get_terrain_z(self, x, y):
@@ -288,32 +289,6 @@ class main(ShowBase):
         self.hud.set_destination(wp)
         self.hud.set_queue(self.drone.waypoints)
 
-    def _refresh_waypoint_markers(self):
-        """Draw a green sphere at every queued waypoint; highlight the current one."""
-        # Tear down old markers first.
-        if getattr(self, "_waypoint_markers", None):
-            for marker in self._waypoint_markers:
-                marker.removeNode()
-        self._waypoint_markers = []
-
-        # Load the sphere model once and reuse it for every marker.
-        if not hasattr(self, "_waypoint_sphere_model"):
-            self._waypoint_sphere_model = self.loader.loadModel("assets/sphere.obj")
-            self._waypoint_sphere_model.setScale(1.5)
-            self._waypoint_sphere_model.setLightOff()
-            self._waypoint_sphere_model.setTwoSided(True)
-
-        for i, wp in enumerate(self.drone.waypoints):
-            marker = self._waypoint_sphere_model.copyTo(self.render)
-            marker.setPos(wp)
-            if i == 0:
-                # Front of queue = the drone's current target.
-                marker.setColor(1.0, 1.0, 0.0, 1.0)   # yellow
-            else:
-                marker.setColor(0.0, 1.0, 0.0, 1.0)   # green
-            marker.setTag("object_type", "waypoint_marker")
-            self._waypoint_markers.append(marker)
-
     def _load_initial_route(self):
         """Populate the drone's waypoint queue with a starting patrol."""
         route = [(50, 50), (50, -50), (-50, -50), (-50, 50), (PERSON_X_POSITION, PERSON_Y_POSITION)] #Add a waypoint over person
@@ -321,7 +296,7 @@ class main(ShowBase):
         for x, y in route:
             self.drone.enqueue_waypoint(self._snapped_waypoint(x, y))
         self._sync_destination_from_queue()
-        self._refresh_waypoint_markers()
+        self.waypoint_markers.refresh(self.drone.waypoints)
 
     def keep_drone_above_ground(self):
         """Clamp the drone's bottom to terrain after any movement source."""
@@ -378,7 +353,7 @@ class main(ShowBase):
 
             self.drone_is_done = False
             self._sync_destination_from_queue()
-            self._refresh_waypoint_markers()
+            self.waypoint_markers.refresh(self.drone.waypoints)
             print(f"Enqueued waypoint: {coords}. Queue length: {len(self.drone.waypoints)}")
         except ValueError as e:
             print(f"Invalid input: {e}")
@@ -413,7 +388,7 @@ class main(ShowBase):
                 popped = True
         if popped:
             self._sync_destination_from_queue()
-            self._refresh_waypoint_markers()
+            self.waypoint_markers.refresh(self.drone.waypoints)
         # Existing "arrived at final destination" check. With a queue, the
         # route is done only once the queue is empty.
         if (
