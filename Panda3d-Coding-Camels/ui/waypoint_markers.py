@@ -8,7 +8,7 @@ class WaypointMarkers:
     def __init__(self, render, loader):
         self.render = render
         self._model: NodePath = loader.loadModel("assets/sphere.obj")
-        self._model.setScale(1.5)
+        self._model.setScale(1.0)
         self._model.setLightOff()
         self._model.setTwoSided(True)
         self.markers: list[NodePath] = []

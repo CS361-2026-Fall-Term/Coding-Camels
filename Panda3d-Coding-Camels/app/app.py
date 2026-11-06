@@ -9,7 +9,9 @@ loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
 
 from app.config import (
+    CAMERA_OFFSET,
     STARTING_POSITION,
+    DRONE_SCALE,
     TERRAIN_CLEARANCE,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
@@ -82,7 +84,7 @@ class App(ShowBase):
         self.droneCamera = self.camera
 
     def _setup_drone(self):
-        self.drone = Drone(self.render, STARTING_POSITION)
+        self.drone = Drone(self.render, STARTING_POSITION, scale=DRONE_SCALE)
         # TODO: drone_is_done migrates to MissionController once that exists.
         self.drone_is_done = False
 
@@ -104,7 +106,7 @@ class App(ShowBase):
         self.camLens.set_near_far(0.1, 50000)
         self.disableMouse()
         self.camera.reparentTo(self.drone.node)
-        self.camera.set_pos(0, -15, 5)
+        self.camera.set_pos(*CAMERA_OFFSET)
         self.camera.lookAt(self.drone.node)
 
     def _setup_sensing(self):
