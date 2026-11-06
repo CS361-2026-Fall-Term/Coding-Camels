@@ -32,6 +32,8 @@ class MissionLog:
             events.subscribe(et, self._record)
 
     def _record(self, event) -> None:
+        print(f"[event] {type(event).__name__}: {event}") # Testing output, remove later
+
         self.entries.append(LogEntry(
             timestamp=time.perf_counter(),
             event=event,
