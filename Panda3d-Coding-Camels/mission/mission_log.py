@@ -32,7 +32,7 @@ class MissionLog:
             events.subscribe(et, self._record)
 
     def _record(self, event) -> None:
-        print(f"[event] {type(event).__name__}: {event}") # Testing output, remove later
+        print(f"[event] {event!r}") # Testing output, remove later. !r ignores formatting like \n
 
         self.entries.append(LogEntry(
             timestamp=time.perf_counter(),

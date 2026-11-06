@@ -16,7 +16,7 @@ from app.config import (
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
 )
-from app.events import EventBus
+from app.events import EventBus, MissionStarted
 from flight.drone import Drone
 from mission.mission_log import MissionLog
 from sensing.lidar import LidarController
@@ -51,6 +51,9 @@ class App(ShowBase):
         self._setup_ui()
         self._setup_initial_route()
         self.taskMgr.add(self.update, "update")
+
+        '''Testing event bus'''
+        self.events.emit(MissionStarted(scenario_name="search_mission"))
 
     # ------------------------------------------------------------------
     # Construction
