@@ -12,6 +12,7 @@ from world.collision_masks import (
 )
 from flight.avoidance import AvoidancePlanner
 from sensing.lidar_visual import LidarVisual
+from flight.movement import move_toward
 import math
 
 
@@ -657,32 +658,6 @@ class LidarController:
     # DRONE MOVEMENT AND NAVIGATION
     # ------------------------------------------------------------------
 
-    def move_toward(self, target, dt):
-        """
-        Rotate toward a waypoint, then move at the configured avoidance speed.
-
-        The drone does not translate until its heading is aligned with the
-        waypoint. The attached heading indicator and LIDAR visual follow yaw.
-        """
-        current_pos = Point3(self.app.drone.node.getPos())
-        target = Point3(target)
-
-        if not self.app.drone.face_point(target, dt):
-            return False
-
-        direction = target - current_pos
-        distance = direction.length()
-        if distance < 0.1:
-            self.app.drone.node.setPos(target)
-            return True
-        direction.normalize()
-        movement = self.avoidance_speed * dt
-        if movement >= distance:
-            self.app.drone.node.setPos(target)
-            return True
-        self.app.drone.node.setPos(current_pos + direction * movement)
-        return False
-
     def update_route(self, dt):
         """
         Move along a supplied sequence of route waypoints.
@@ -699,7 +674,7 @@ class LidarController:
             return
 
         target = self.route[self.route_index]
-        reached = self.move_toward(target, dt)
+        reached = move_toward(self.app.drone, target, self.avoidance_speed, dt)
 
         if reached:
             self.route_index += 1

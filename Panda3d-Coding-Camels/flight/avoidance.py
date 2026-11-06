@@ -1,6 +1,7 @@
 """Obstacle avoidance: visibility-graph path planning + maneuver execution."""
 import math
 from panda3d.core import Point3, Vec3
+from flight.movement import move_toward
 
 
 class AvoidancePlanner:
@@ -480,24 +481,6 @@ class AvoidancePlanner:
         print("LIDAR: Calculated a safe route around the obstacles.")
         return True
 
-    def move_toward(self, target, dt):
-        current_pos = Point3(self.app.drone.node.getPos())
-        target = Point3(target)
-        if not self.app.drone.face_point(target, dt):
-            return False
-        direction = target - current_pos
-        distance = direction.length()
-        if distance < 0.1:
-            self.app.drone.node.setPos(target)
-            return True
-        direction.normalize()
-        movement = self.avoidance_speed * dt
-        if movement >= distance:
-            self.app.drone.node.setPos(target)
-            return True
-        self.app.drone.node.setPos(current_pos + direction * movement)
-        return False
-
     def update_avoidance(self, dt):
         if not self.avoidance_active:
             return
@@ -511,7 +494,9 @@ class AvoidancePlanner:
             print("LIDAR: Obstacle cleared.")
             print("LIDAR: Resuming original flight path.")
             return
+
         target = self.avoidance_waypoints[self.avoidance_index]
-        reached = self.move_toward(target, dt)
+        reached = move_toward(self.app.drone, target, self.avoidance_speed, dt)
+
         if reached:
             self.avoidance_index += 1
