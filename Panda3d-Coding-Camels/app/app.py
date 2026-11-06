@@ -1,6 +1,9 @@
 """Composition root. The only file that imports across all layers."""
 from direct.showbase.ShowBase import ShowBase
-from panda3d.core import loadPrcFileData
+from panda3d.core import (
+    loadPrcFileData,
+    AmbientLight, DirectionalLight,
+)
 
 loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
@@ -11,8 +14,7 @@ from app.config import (
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
 )
-from app.events import EventBus, MissionStarted
-from app.lights import setup_lights
+from app.events import EventBus
 from flight.drone import Drone
 from mission.mission_log import MissionLog
 from sensing.lidar import LidarController
@@ -36,32 +38,68 @@ DESTINATION_POSITION = [0, 0, 0]
 class App(ShowBase):
     def __init__(self):
         ShowBase.__init__(self)
+        self._setup_events()
+        self._setup_lights()
+        self._setup_world()
+        self._setup_minimap()
+        self._setup_drone()
+        self._setup_camera()
+        self._setup_sensing()
+        self._setup_obstacles()
+        self._setup_ui()
+        self._setup_initial_route()
+        self.taskMgr.add(self.update, "update")
 
+    # ------------------------------------------------------------------
+    # Construction
+    # ------------------------------------------------------------------
+
+    def _setup_events(self):
         self.events = EventBus()
         self.mission_log = MissionLog(self.events)
 
-        '''EVENT BUS TEST'''
-        self.events.emit(MissionStarted(scenario_name="smoke test"))
+    def _setup_lights(self):
+        ambient = AmbientLight("alight")
+        ambient.setColor((0.6, 0.6, 0.6, 1))
+        self.render.setLight(self.render.attachNewNode(ambient))
 
-        setup_lights(self.render)
+        directional = DirectionalLight("dlight")
+        directional.setColor((0.4, 0.4, 0.4, 1))
+        dlnp = self.render.attachNewNode(directional)
+        dlnp.setHpr(0, -60, 0)
+        self.render.setLight(dlnp)
+
         self.setBackgroundColor((0.569, 0.847, 1.0, 1))
 
-        self.drone_is_done = False
-
-        # World: terrain, person, obstacles (obstacles spawn after drone)
+    def _setup_world(self):
         self.world = World(
             self.render, self.loader,
             (PERSON_X_POSITION, PERSON_Y_POSITION),
         )
 
-        # Minimap (separate window + camera)
+    def _setup_minimap(self):
         self.minimap = Minimap(self)
         self.droneCamera = self.camera
 
-        # Drone
+    def _setup_drone(self):
         self.drone = Drone(self.render, STARTING_POSITION)
+        # TODO: drone_is_done migrates to MissionController once that exists.
+        self.drone_is_done = False
 
-        # Camera follows drone
+        # Cache drone bounds for ground clamping.
+        lower, upper = self.drone.node.getTightBounds(self.render)
+        position = self.drone.node.getPos(self.render)
+        self.drone_bottom_offset = lower.z - position.z
+        half_x = max(abs(lower.x - position.x), abs(upper.x - position.x))
+        half_y = max(abs(lower.y - position.y), abs(upper.y - position.y))
+        self.drone_ground_radius = math.hypot(half_x, half_y)
+
+        # Clamp to terrain before anything else touches the drone.
+        self.world.terrain.clamp_drone(
+            self.drone, self.drone_bottom_offset, self.drone_ground_radius
+        )
+
+    def _setup_camera(self):
         self.camLens.set_fov(90)
         self.camLens.set_near_far(0.1, 50000)
         self.disableMouse()
@@ -69,18 +107,7 @@ class App(ShowBase):
         self.camera.set_pos(0, -15, 5)
         self.camera.lookAt(self.drone.node)
 
-        # Cache drone bounds for clamping
-        lower, upper = self.drone.node.getTightBounds(self.render)
-        position = self.drone.node.getPos(self.render)
-        self.drone_bottom_offset = lower.z - position.z
-        half_x = max(abs(lower.x - position.x), abs(upper.x - position.x))
-        half_y = max(abs(lower.y - position.y), abs(upper.y - position.y))
-        self.drone_ground_radius = math.hypot(half_x, half_y)
-        self.world.terrain.clamp_drone(
-            self.drone, self.drone_bottom_offset, self.drone_ground_radius
-        )
-
-        # Sensing — created after drone, injected with UI visuals
+    def _setup_sensing(self):
         self.lidar = LidarController(self, self.drone.get_speed())
         self.lidar.lidar_visual = LidarCorridorVisual(
             render=self.render,
@@ -94,13 +121,13 @@ class App(ShowBase):
             base_range=self.lidar.range,
         )
 
-        # Obstacles spawn after drone exists
+    def _setup_obstacles(self):
         self.world.spawn_obstacles(self, self.drone)
         self.world.terrain.clamp_drone(
             self.drone, self.drone_bottom_offset, self.drone_ground_radius
         )
 
-        # UI — HUD, waypoint entry, markers
+    def _setup_ui(self):
         self.drone.bind_keys(self)
         self.hud = HUD(
             base=self,
@@ -115,11 +142,9 @@ class App(ShowBase):
         )
         self.waypoint_markers = WaypointMarkers(self.render, self.loader)
 
-        # Seed the initial route so the drone starts flying immediately
+    def _setup_initial_route(self):
         self._load_initial_route()
-
         self.droneCamera.lookAt(self.drone.node)
-        self.taskMgr.add(self.update, "update")
 
     # ------------------------------------------------------------------
     # Mission-facing state
