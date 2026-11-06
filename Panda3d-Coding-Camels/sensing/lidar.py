@@ -1,16 +1,32 @@
 from panda3d.core import (
-    LineSegs, Point3, Vec3, BitMask32,
+    LineSegs, Point3, Vec3, NodePath, BitMask32,
     CollisionBox, CollisionNode, CollisionSegment,
     CollisionTraverser, CollisionHandlerQueue,
     Geom, GeomNode, GeomTriangles, GeomVertexData,
     GeomVertexFormat, GeomVertexWriter, TransparencyAttrib
 )
+from dataclasses import dataclass, field
 from world.collision_masks import (
     LIDAR_COLLISION_MASK,
     PERSON_DETECTOR_MASK,
 )
 from sensing.lidar_visual import LidarVisual
 import math
+
+
+
+@dataclass(frozen=True)
+class Detection:
+    """A single sensor reading. Frozen — broadcast to multiple consumers."""
+    object: NodePath
+    object_type: str
+    bounds: tuple                    # (min: Point3, max: Point3)
+    distance: float
+    position: Point3 = field(default_factory=lambda: Point3(0, 0, 0))
+    path_segment: Point3 = field(default_factory=lambda: Point3(0, 0, 0))
+    direction: Vec3 = field(default_factory=lambda: Vec3(0, 0, 1))
+    hit_position: Point3 = field(default_factory=lambda: Point3(0, 0, 0))
+    distance_is_estimated: bool = False
 
 class LidarController:
     def __init__(self, app, speed):
@@ -355,7 +371,7 @@ class LidarController:
                 # closest detection and calculate its bounds only once.
                 existing_detection = None
                 for existing in detections:
-                    if existing["object"] == hit_object:
+                    if existing.object == hit_object:
                         existing_detection = existing
                         break
 
@@ -364,29 +380,37 @@ class LidarController:
                     if bounds is None:
                         continue
 
-                    detection = {
-                        "object": hit_object,
-                        "object_type": object_type,
-                        "position": Point3(hit_object.getPos(self.app.render)),
-                        "bounds": bounds,
-                        "distance": total_distance,
-                        "path_segment": Point3(start),
-                        "direction": Vec3(direction),
-                        "hit_position": Point3(hit_position),
-                        "distance_is_estimated": False
-                    }
+                    detection = Detection(
+                        object=hit_object,
+                        object_type=object_type,
+                        position=Point3(hit_object.getPos(self.app.render)),
+                        bounds=bounds,
+                        distance=total_distance,
+                        path_segment=Point3(start),
+                        direction=Vec3(direction),
+                        hit_position=Point3(hit_position),
+                        distance_is_estimated=False,
+                    )
                     detections.append(detection)
-                elif total_distance < existing_detection["distance"]:
-                    existing_detection["distance"] = total_distance
-                    existing_detection["path_segment"] = Point3(start)
-                    existing_detection["direction"] = Vec3(direction)
-                    existing_detection["hit_position"] = Point3(hit_position)
+                elif total_distance < existing_detection.distance:
+                    idx = detections.index(existing_detection)
+                    detections[idx] = Detection(
+                        object=existing_detection.object,
+                        object_type=existing_detection.object_type,
+                        position=existing_detection.position,
+                        bounds=existing_detection.bounds,
+                        distance=total_distance,
+                        path_segment=Point3(start),
+                        direction=Vec3(direction),
+                        hit_position=Point3(hit_position),
+                        distance_is_estimated=existing_detection.distance_is_estimated,
+                    )
 
         detections.sort(key=self.get_distance) # sorts detections by distance in ascending order
         return detections
 
     def get_distance(self, detection):
-        return detection["distance"]
+        return detection.distance
 
     # ------------------------------------------------------------------
     # PERSON DETECTION REPORTING
@@ -409,22 +433,16 @@ class LidarController:
         The person is deliberately NOT passed to obstacle avoidance.
         """
         for detection in detections:
-            if detection["object_type"] != "person":
+            if detection.object_type != "person":
                 continue
-            person = detection["object"]
+            person = detection.object
             person_name = person.getName()
             if person_name not in self.detected_persons:
                 self.detected_persons.add(person_name)
                 print("LIDAR: Missing person detected.")
-                print("  Position:", detection["position"])
+                print("  Position:", detection.position)
                 if hasattr(self.app, "person_found_label"):
                     self.app.person_found_label.setText("PERSON FOUND!")
-                # SEARCH ALGORITHM INTEGRATION:
-                # Notify the search algorithm that the person was found.
-                # For example:
-                # self.app.search_algorithm.person_detected(
-                #     detection["position"]
-                # )
 
     def scan_for_person(self):
         """Use one cone proxy to find a candidate, then check line of sight."""
@@ -499,12 +517,13 @@ class LidarController:
             return
 
         detected_person = hit_node.getPythonTag("lidar_object")
-        self.report_person_detections([{
-            "object": detected_person,
-            "object_type": "person",
-            "position": Point3(detected_person.getPos(self.app.render)),
-            "distance": hit_distance
-        }])
+        self.report_person_detections([Detection(
+            object=detected_person,
+            object_type="person",
+            position=Point3(detected_person.getPos(self.app.render)),
+            bounds=self.person_bounds,
+            distance=hit_distance,
+        )])
 
     def get_person_sensor_range(self, origin):
         """Extend the rays enough to reach terrain when the drone is high."""
@@ -660,7 +679,7 @@ class LidarController:
         """
         obstacle_detections = []
         for detection in detections:
-            if detection["object_type"] == "obstacle":
+            if detection.object_type == "obstacle":
                 obstacle_detections.append(detection)
         return obstacle_detections
 
@@ -674,7 +693,7 @@ class LidarController:
         obstacle_info = []
 
         for detection in detections:
-            obstacle_min, obstacle_max = detection["bounds"]
+            obstacle_min, obstacle_max = detection.bounds
             position = Point3(
                 (obstacle_min.x + obstacle_max.x) / 2,
                 (obstacle_min.y + obstacle_max.y) / 2,
@@ -682,32 +701,23 @@ class LidarController:
             )
 
             obstacle_info.append({
-                "object": detection["object"],
-                "name": detection["object"].getName(),
-                "object_type": detection["object_type"],
+                "object": detection.object,
+                "name": detection.object.getName(),
+                "object_type": detection.object_type,
                 "position": position,
-                "distance": detection["distance"],
+                "distance": detection.distance,
                 "height": obstacle_max.z - obstacle_min.z,
                 "bottom_z": obstacle_min.z,
                 "top_z": obstacle_max.z,
-                "bounds": detection["bounds"],
-                "distance_is_estimated": detection["distance_is_estimated"]
+                "bounds": detection.bounds,
+                "distance_is_estimated": detection.distance_is_estimated
             })
         return obstacle_info
 
     def remember_obstacles(self, detections):
         """Retain obstacle bounds for the current destination trip."""
         for detection in detections:
-            obstacle = detection["object"]
-            self.known_obstacles[obstacle] = {
-                "object": obstacle,
-                "object_type": detection["object_type"],
-                "bounds": detection["bounds"],
-                "distance": detection.get("distance", math.inf),
-                "distance_is_estimated": detection.get(
-                    "distance_is_estimated", True
-                )
-            }
+            self.known_obstacles[detection.object] = detection
 
     def get_known_obstacles(self):
         """Return remembered bounds in the detection format used by planning."""
@@ -717,7 +727,7 @@ class LidarController:
         """Return an obstacle whose safety bounds contain the destination."""
         horizontal_radius = self.get_drone_horizontal_clearance_radius()
         _, _, half_z = self.get_drone_half_dimensions()
-        candidates = {detection["object"]: detection for detection in obstacles}
+        candidates = {detection.object: detection for detection in obstacles}
         obstacle_manager = getattr(self.app, "obstacle_manager", None)
         if obstacle_manager is not None:
             for obstacle in obstacle_manager.obstacles:
@@ -726,21 +736,23 @@ class LidarController:
                 bounds = self.get_object_bounds(obstacle)
                 if bounds is None:
                     continue
-                candidates[obstacle] = {
-                    "object": obstacle,
-                    "object_type": "obstacle",
-                    "bounds": bounds
-                }
+                candidates[obstacle] = Detection(
+                    object=obstacle,
+                    object_type="obstacle",
+                    bounds=bounds,
+                    distance=math.inf,
+                    distance_is_estimated=True,
+                )
 
         for detection in candidates.values():
             extra_clearance = self.collision_clearance.get(
-                detection["object"], 0.0
+                detection.object, 0.0
             )
             horizontal_clearance = (
                 horizontal_radius + self.clearance_margin + extra_clearance
             )
             expanded_min, expanded_max = self.expand_bounds(
-                detection["bounds"],
+                detection.bounds,
                 horizontal_clearance,
                 horizontal_clearance,
                 half_z + self.clearance_margin
@@ -755,7 +767,7 @@ class LidarController:
 
     def stop_for_blocked_destination(self, detection, destination):
         """Stop autonomous travel and report an obstacle occupying the goal."""
-        obstacle = detection["object"]
+        obstacle = detection.object
         self.avoidance_active = False
         self.avoidance_waypoints = []
         self.avoidance_index = 0
@@ -786,13 +798,13 @@ class LidarController:
             4.0
         )
 
-        detection = {
-            "object": obstacle,
-            "object_type": "obstacle",
-            "bounds": bounds,
-            "distance": 0.0,
-            "distance_is_estimated": True
-        }
+        detection = Detection(
+                object=obstacle,
+                object_type="obstacle",
+                bounds=bounds,
+                distance=0.0,
+                distance_is_estimated=True,
+                )
         self.remember_obstacles([detection])
 
         if self.route_active:
@@ -868,9 +880,9 @@ class LidarController:
         horizontal_radius = self.get_drone_horizontal_clearance_radius()
         rectangles = []
         for detection in obstacle_detections:
-            obstacle_min, obstacle_max = detection["bounds"]
+            obstacle_min, obstacle_max = detection.bounds
             extra_clearance = self.collision_clearance.get(
-                detection["object"], 0.0
+                detection.object, 0.0
             )
 
             # Only obstacles that overlap the drone's current vertical space.
@@ -1095,11 +1107,11 @@ class LidarController:
         horizontal_radius = self.get_drone_horizontal_clearance_radius()
 
         for detection in obstacle_detections:
-            bounds = detection["bounds"]
+            bounds = detection.bounds
             horizontal_clearance = (
                 horizontal_radius
                 + self.clearance_margin
-                + self.collision_clearance.get(detection["object"], 0.0)
+                + self.collision_clearance.get(detection.object, 0.0)
             )
             expanded_bounds = self.expand_bounds(
                 bounds,
@@ -1127,7 +1139,7 @@ class LidarController:
         highest_obstacle = start.z
 
         for detection in obstacle_detections:
-            obstacle_max = detection["bounds"][1]
+            obstacle_max = detection.bounds[1]
             if obstacle_max.z > highest_obstacle:
                 highest_obstacle = obstacle_max.z
         above_height = (
@@ -1154,7 +1166,7 @@ class LidarController:
             return []
         direction.normalize()
 
-        obstacle_min, obstacle_max = detection["bounds"]
+        obstacle_min, obstacle_max = detection.bounds
         obstacle_radius = max(
             (obstacle_max.x - obstacle_min.x) / 2,
             (obstacle_max.y - obstacle_min.y) / 2
@@ -1163,7 +1175,7 @@ class LidarController:
             self.lookahead_distance,
             max(
                 4.0,
-                detection["distance"]
+                detection.distance
                 + obstacle_radius
                 + self.clearance_margin
                 + self.path_corner_offset
@@ -1417,7 +1429,7 @@ class LidarController:
 
                 self.manual_movement_blocked = False
                 for detection in obstacle_detections:
-                    if detection["distance"] <= self.manual_stop_distance:
+                    if detection.distance <= self.manual_stop_distance:
                         self.manual_movement_blocked = True
                         break
             else:
