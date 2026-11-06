@@ -1,6 +1,6 @@
 import unittest
 
-from obstacle_collision import safe_fraction
+from world.obstacle_collision import safe_fraction
 
 
 class ObstacleCollisionTests(unittest.TestCase):
