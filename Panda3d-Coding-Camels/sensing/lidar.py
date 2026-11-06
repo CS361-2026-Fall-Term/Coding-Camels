@@ -50,14 +50,12 @@ class LidarController:
 
         # LIDAR does not need to scan every rendered frame.
         self.scan_interval = 0.10
-        self.scan_elapsed = self.scan_interval
         self.person_scan_interval = 0.10
         self.person_scan_elapsed = self.person_scan_interval
 
         # Manual movement is stopped when an obstacle is this close.
         # This allows the user to keep rotating while translation is blocked.
         self.manual_stop_distance = max(2.5, self.speed * self.scan_interval * 2.0)
-        self.manual_movement_blocked = False
 
         # Extra distance between the drone's physical bounds and an obstacle. KEEP SMALL for narrow openings.
         self.clearance_margin = 0.25
@@ -68,21 +66,30 @@ class LidarController:
         self.path_corner_offset = 0.05
 
         # Navigation state 
-        self.navigation = NavigationController(self.app.drone, self.avoidance_speed)
+        self.navigation = NavigationController(
+            drone=self.app.drone,
+            app=self.app,
+            speed=self.avoidance_speed,
+            scan_interval=self.scan_interval,
+            manual_stop_distance=self.manual_stop_distance,
+        )
 
         # Avoidance state — now owned by AvoidancePlanner
         self.planner = AvoidancePlanner(
-                app=self.app,
-                navigation=self.navigation,
-                speed=speed,
-                scan_interval=self.scan_interval,
-                clearance_margin=self.clearance_margin,
-                lookahead_distance=self.lookahead_distance,
-                path_corner_offset=self.path_corner_offset,
-                drone_clearance=self.drone_clearance,
-                )
+            app=self.app,
+            navigation=self.navigation,
+            speed=speed,
+            scan_interval=self.scan_interval,
+            clearance_margin=self.clearance_margin,
+            lookahead_distance=self.lookahead_distance,
+            path_corner_offset=self.path_corner_offset,
+            drone_clearance=self.drone_clearance,
+            )
+
+        self.navigation.sensing = self
+        self.navigation.planner = self.planner
+
         self.detected_persons = set()
-        self.obstacle_info = []
         self.person_model = getattr(self.app, "personModel", None)
         self.person_bounds = None
         if self.person_model is not None:
@@ -622,14 +629,6 @@ class LidarController:
     # DRONE MOVEMENT AND NAVIGATION
     # ------------------------------------------------------------------
 
-    def update_route(self, dt):
-        """Delegate to NavigationController; handle route-completion side effects."""
-        route_done = self.navigation.update_route(dt)
-        if route_done:
-            self.app.drone_is_done = True
-            print("LIDAR: Flight route complete.")
-            self.lidar_visual.clear()
-
     def scan_manual_movement(self, drone_pos, movement):
         """Scan in the direction of the manual movement being requested."""
         direction = Vec3(movement)
@@ -640,7 +639,6 @@ class LidarController:
         scan_target = Point3(drone_pos + direction * self.lookahead_distance)
         detections = self.get_detected_objects([scan_target])
         obstacle_detections = self.get_obstacle_detections(detections)
-        self.obstacle_info = self.extract_obstacle_info(obstacle_detections)
 
         # The visual corridor follows yaw; collision segments follow movement.
         facing_direction = self.app.drone.get_forward_direction()
@@ -649,230 +647,9 @@ class LidarController:
         return obstacle_detections
 
     def update(self, dt, destination):
-        """
-        Main LIDAR and navigation update.
-
-        LIDAR stays enabled, but collision scans are performed only when
-        the drone intends to translate. The visible sensing corridor follows
-        the drone's yaw even while it rotates in place.
-
-        Manual translation is scanned in its requested movement direction.
-        Autonomous translation is scanned along the planned route.
-        """
-        drone = self.app.drone
+        """Run person detection, then delegate navigation to NavigationController."""
         self.last_detections = []
-        is_user_controlling = any(drone._keys.values())
-        if is_user_controlling and not self.navigation.route_active:
-            drone.update_heading(dt)
-        person_detection = self.update_person_detector(dt)
-        if person_detection is not None:
-            self.last_detections = [person_detection]  # or appended below
-        drone_pos = Point3(drone.node.getPos(self.app.render))
-        if not self.navigation.route_active and destination is not None:
-            current_destination = Point3(
-                destination[0], destination[1], destination[2]
-            )
-            if self.planner.trip_destination is None or (
-                current_destination - self.planner.trip_destination
-            ).length() >= 0.001:
-                self.planner.trip_destination = Point3(current_destination)
-                self.planner.reset_for_new_destination()
-                self.app.drone_is_done = False
-                destination_blocker = self.planner.get_destination_blocking_obstacle(
-                    current_destination, self.planner.get_known_obstacles()
-                )
-                if destination_blocker is not None:
-                    self.planner.remember_obstacles([destination_blocker])
-                    self.planner.stop_for_blocked_destination(
-                        destination_blocker, current_destination
-                    )
-        # --------------------------------------------------------------
-        # MANUAL CONTROL
-        # --------------------------------------------------------------
-        if is_user_controlling and not self.navigation.route_active:
-            if self.planner.avoidance_active:
-                self.planner.cancel_avoidance_for_manual()
-
-            movement = drone.get_movement_delta(dt, destination, self.speed)
-
-            # Q/E-only rotation does not need a forward collision scan.
-            if movement.length() < 0.000001:
-                self.obstacle_info = []
-                self.manual_movement_blocked = False
-                self.scan_elapsed = self.scan_interval
-                self.update_heading_visual(dt, False)
-                return
-
-            self.scan_elapsed += dt
-            if self.scan_elapsed >= self.scan_interval:
-                self.scan_elapsed = 0.0
-                obstacle_detections = self.scan_manual_movement(
-                    drone_pos,
-                    movement
-                )
-
-                self.manual_movement_blocked = False
-                for detection in obstacle_detections:
-                    if detection.distance <= self.manual_stop_distance:
-                        self.manual_movement_blocked = True
-                        break
-            else:
-                self.update_heading_visual(dt, self.manual_movement_blocked)
-
-            # Stop translation near an obstacle, but leave Q/E rotation active.
-            if not self.manual_movement_blocked:
-                drone.apply_movement(movement)
-            return
-
-        # An occupied destination ends autonomous movement until the user
-        # supplies a different destination. Manual movement remains available.
-        if self.planner.destination_blocked_obstacle is not None and not self.navigation.route_active:
-            self.obstacle_info = []
-            self.update_heading_visual(dt, True, self.planner.trip_destination)
-            return
-
-
-        # --------------------------------------------------------------
-        # AUTONOMOUS AVOIDANCE
-        # --------------------------------------------------------------
-        if self.planner.avoidance_active:
-            self.planner.avoidance_scan_elapsed += dt
-            if (
-                self.planner.avoidance_index < len(self.planner.avoidance_waypoints)
-                and self.planner.avoidance_scan_elapsed >= self.scan_interval
-            ):
-                self.planner.avoidance_scan_elapsed = 0.0
-                current_waypoint = self.planner.avoidance_waypoints[
-                    self.planner.avoidance_index
-                ]
-                detections = self.get_detected_objects([current_waypoint])
-                obstacle_detections = self.get_obstacle_detections(detections)
-                if obstacle_detections:
-                    current_pos = Point3(drone.node.getPos(self.app.render))
-                    self.planner.remember_obstacles(obstacle_detections)
-                    known_obstacles = self.planner.get_known_obstacles()
-                    known_rectangles = self.planner.get_expanded_obstacle_rectangles(
-                        known_obstacles
-                    )
-                    if not self.planner.segment_is_clear(
-                        current_pos, current_waypoint, known_rectangles
-                    ):
-                        self.planner.start_avoidance(
-                            obstacle_detections[0],
-                            self.planner.avoidance_target,
-                            obstacle_detections,
-                        )
-                        if self.planner.avoidance_active:
-                            self.planner.update_avoidance(dt)
-                        self.update_heading_visual(dt, True)
-                        return
-            self.planner.update_avoidance(dt)
-            self.update_heading_visual(dt, False)
-            return
-
-        # --------------------------------------------------------------
-        # DETERMINE THE AUTONOMOUS TARGET AND UPCOMING ROUTE
-        # --------------------------------------------------------------
-        if self.navigation.route_active:
-            if self.navigation.route_index >= len(self.navigation.route):
-                self.navigation.route_active = False
-                self.app.drone_is_done = True
-                self.obstacle_info = []
-                self.update_heading_visual(dt, False)
-                return
-            upcoming_waypoints = self.navigation.route[self.navigation.route_index:]
-            target = Point3(upcoming_waypoints[0])
-        else:
-            if destination is None:
-                self.obstacle_info = []
-                self.update_heading_visual(dt, False)
-                return
-            target = Point3(destination[0], destination[1], destination[2])
-            if self.planner.trip_destination is None or (
-                target - self.planner.trip_destination).length() >= 0.001:
-                self.planner.trip_destination = Point3(target)
-                self.planner.reset_for_new_destination()
-                self.app.drone_is_done = False
-            upcoming_waypoints = [target]
-
-        # Rotate in place until aligned. Do not perform forward collision scans
-        # or translate during this phase.
-        is_facing_target = drone.update_heading(dt, target)
-        if not is_facing_target:
-            self.obstacle_info = []
-            self.scan_elapsed = self.scan_interval
-            self.update_heading_visual(dt, False, target)
-            return
-
-        movement = drone.get_movement_delta(dt, target, self.speed)
-        if movement.length() < 0.000001:
-            self.obstacle_info = []
-            self.update_heading_visual(dt, False, target)
-            return
-
-        # --------------------------------------------------------------
-        # AUTONOMOUS MOVEMENT: SCAN BEFORE TRANSLATING
-        # --------------------------------------------------------------
-        self.scan_elapsed += dt
-        if self.scan_elapsed < self.scan_interval:
-            if self.planner.avoidance_blocked:
-                return
-            drone.apply_movement(movement)
-            if self.navigation.route_active:
-                new_pos = Point3(drone.node.getPos(self.app.render))
-                if (target - new_pos).length() < 0.1:
-                    drone.node.setPos(target)
-                    self.navigation.route_index += 1
-            self.update_heading_visual(dt, False, target)
-            return
-
-        self.scan_elapsed = 0.0
-        detections = self.get_detected_objects(upcoming_waypoints)
-        obstacle_detections = self.get_obstacle_detections(detections)
-        self.obstacle_info = self.extract_obstacle_info(obstacle_detections)
-        self.planner.remember_obstacles(obstacle_detections)
-
-        # The visible corridor follows yaw, while the scan follows the route.
-        facing_direction = Vec3(target) - drone_pos
-        if facing_direction.length() == 0:
-            facing_direction = drone.get_forward_direction()
-        self.update_visual(drone_pos, Vec3(facing_direction), len(obstacle_detections) > 0)
-        self.lidar_visual.visual_elapsed = 0.0
-                
-        avoidance_goal = (
-            self.planner.trip_destination
-            if not self.navigation.route_active and self.planner.trip_destination is not None
-            else target
-        )
-        known_obstacles = (
-            self.planner.get_known_obstacles()
-            if not self.navigation.route_active
-            else obstacle_detections
-        )
-        known_rectangles = self.planner.get_expanded_obstacle_rectangles(
-            known_obstacles
-        )
-        known_path_blocked = not self.planner.segment_is_clear(
-            drone_pos,
-            Point3(avoidance_goal.x, avoidance_goal.y, drone_pos.z),
-            known_rectangles,
-        )
-        if obstacle_detections or known_path_blocked:
-            self.planner.start_avoidance(
-                obstacle_detections[0] if obstacle_detections else None,
-                avoidance_goal,
-                obstacle_detections,
-            )
-            if self.planner.avoidance_active:
-                self.planner.update_avoidance(dt)
-                return
-            if self.planner.avoidance_blocked:
-                return
-
-        self.planner.avoidance_blocked = False
-        drone.apply_movement(movement)
-        if self.navigation.route_active:
-            new_pos = Point3(drone.node.getPos(self.app.render))
-            if (target - new_pos).length() < 0.1:
-                drone.node.setPos(target)
-                self.navigation.route_index += 1
+        detection = self.update_person_detector(dt)
+        if detection is not None:
+            self.last_detections.append(detection)
+        self.navigation.tick(dt, destination)
