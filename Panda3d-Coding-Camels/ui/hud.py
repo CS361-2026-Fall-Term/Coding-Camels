@@ -36,7 +36,7 @@ class HUD:
             pos=(0.08, -0.18 - 0.04), align=TextNode.ALeft,
         )
         self.status_label = OnscreenText(
-            text="", style=1, fg=(1, 1, 1, 1), scale=0.05,
+            text="", style=1, fg=(1, 1, 1, 1), scale=.05,
             shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
             pos=(0.08, -0.28), align=TextNode.ALeft,
         )
@@ -124,7 +124,7 @@ class DroneLabel:
         self.node.setAlign(TextNode.ACenter)
         self.node.setTextColor(1, 1, 1, 1)
         self.np = parent.attach_new_node(self.node)
-        self.np.setScale(1)
+        self.np.setScale(0.75)
         self.np.setBillboardPointEye()
         self.np.setLightOff()
         self.np.setBin("fixed", 100)
