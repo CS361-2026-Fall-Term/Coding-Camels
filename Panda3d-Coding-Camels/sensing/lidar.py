@@ -11,8 +11,9 @@ from world.collision_masks import (
     PERSON_DETECTOR_MASK,
 )
 from flight.avoidance import AvoidancePlanner
-from sensing.lidar_visual import LidarVisual
 from flight.movement import move_toward
+from flight.navigation import NavigationController
+from sensing.lidar_visual import LidarVisual
 import math
 
 
@@ -65,11 +66,8 @@ class LidarController:
         self.drone_clearance = 0.5
         self.path_corner_offset = 0.05
 
-        # Navigation state (step 11 will extract this)
-        self.active = True
-        self.route_active = False
-        self.route = []
-        self.route_index = 1
+        # Navigation state 
+        self.navigation = NavigationController(self.app.drone, self.avoidance_speed)
 
         # Avoidance state — now owned by AvoidancePlanner
         self.planner = AvoidancePlanner(
@@ -163,6 +161,18 @@ class LidarController:
     def avoidance_active(self):
         """Backward-compat property for main.py; delegates to the planner."""
         return self.planner.avoidance_active
+
+    @property
+    def route_active(self):
+        return self.navigation.route_active
+
+    @property
+    def route(self):
+        return self.navigation.route
+
+    @property
+    def route_index(self):
+        return self.navigation.route_index
 
     def update_visual(self, pos, direction, obstacle_detected):
         self.lidar_visual.update(pos, direction, obstacle_detected)
@@ -373,7 +383,6 @@ class LidarController:
     #
     # For the person detection PBI, adjust this to match the logic used in that system.
     # ------------------------------------------------------------------
-
 
     def scan_for_person(self) -> Detection | None:
         """
@@ -659,26 +668,12 @@ class LidarController:
     # ------------------------------------------------------------------
 
     def update_route(self, dt):
-        """
-        Move along a supplied sequence of route waypoints.
-
-        The route is preserved while avoidance is taking place.
-        """
-        if self.route_index >= len(self.route):
-            self.route_active = False
+        """Delegate to NavigationController; handle route-completion side effects."""
+        route_done = self.navigation.update_route(dt)
+        if route_done:
             self.app.drone_is_done = True
-
             print("LIDAR: Flight route complete.")
-
             self.lidar_visual.clear()
-            return
-
-        target = self.route[self.route_index]
-        reached = move_toward(self.app.drone, target, self.avoidance_speed, dt)
-
-        if reached:
-            self.route_index += 1
-
 
     def scan_manual_movement(self, drone_pos, movement):
         """Scan in the direction of the manual movement being requested."""
@@ -712,13 +707,13 @@ class LidarController:
         drone = self.app.drone
         self.last_detections = []
         is_user_controlling = any(drone._keys.values())
-        if is_user_controlling and not self.route_active:
+        if is_user_controlling and not self.navigation.route_active:
             drone.update_heading(dt)
         person_detection = self.update_person_detector(dt)
         if person_detection is not None:
             self.last_detections = [person_detection]  # or appended below
         drone_pos = Point3(drone.node.getPos(self.app.render))
-        if not self.route_active and destination is not None:
+        if not self.navigation.route_active and destination is not None:
             current_destination = Point3(
                 destination[0], destination[1], destination[2]
             )
@@ -739,7 +734,7 @@ class LidarController:
         # --------------------------------------------------------------
         # MANUAL CONTROL
         # --------------------------------------------------------------
-        if is_user_controlling and not self.route_active:
+        if is_user_controlling and not self.navigation.route_active:
             if self.planner.avoidance_active:
                 self.planner.cancel_avoidance_for_manual()
 
@@ -776,7 +771,7 @@ class LidarController:
 
         # An occupied destination ends autonomous movement until the user
         # supplies a different destination. Manual movement remains available.
-        if self.planner.destination_blocked_obstacle is not None and not self.route_active:
+        if self.planner.destination_blocked_obstacle is not None and not self.navigation.route_active:
             self.obstacle_info = []
             self.update_heading_visual(dt, True, self.planner.trip_destination)
             return
@@ -823,14 +818,14 @@ class LidarController:
         # --------------------------------------------------------------
         # DETERMINE THE AUTONOMOUS TARGET AND UPCOMING ROUTE
         # --------------------------------------------------------------
-        if self.route_active:
-            if self.route_index >= len(self.route):
-                self.route_active = False
+        if self.navigation.route_active:
+            if self.navigation.route_index >= len(self.navigation.route):
+                self.navigation.route_active = False
                 self.app.drone_is_done = True
                 self.obstacle_info = []
                 self.update_heading_visual(dt, False)
                 return
-            upcoming_waypoints = self.route[self.route_index:]
+            upcoming_waypoints = self.navigation.route[self.navigation.route_index:]
             target = Point3(upcoming_waypoints[0])
         else:
             if destination is None:
@@ -868,11 +863,11 @@ class LidarController:
             if self.planner.avoidance_blocked:
                 return
             drone.apply_movement(movement)
-            if self.route_active:
+            if self.navigation.route_active:
                 new_pos = Point3(drone.node.getPos(self.app.render))
                 if (target - new_pos).length() < 0.1:
                     drone.node.setPos(target)
-                    self.route_index += 1
+                    self.navigation.route_index += 1
             self.update_heading_visual(dt, False, target)
             return
 
@@ -891,12 +886,12 @@ class LidarController:
                 
         avoidance_goal = (
             self.planner.trip_destination
-            if not self.route_active and self.planner.trip_destination is not None
+            if not self.navigation.route_active and self.planner.trip_destination is not None
             else target
         )
         known_obstacles = (
             self.planner.get_known_obstacles()
-            if not self.route_active
+            if not self.navigation.route_active
             else obstacle_detections
         )
         known_rectangles = self.planner.get_expanded_obstacle_rectangles(
@@ -921,8 +916,8 @@ class LidarController:
 
         self.planner.avoidance_blocked = False
         drone.apply_movement(movement)
-        if self.route_active:
+        if self.navigation.route_active:
             new_pos = Point3(drone.node.getPos(self.app.render))
             if (target - new_pos).length() < 0.1:
                 drone.node.setPos(target)
-                self.route_index += 1
+                self.navigation.route_index += 1
