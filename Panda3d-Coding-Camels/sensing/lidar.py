@@ -85,9 +85,11 @@ class LidarController:
         self.navigation.sensing = self
         self.navigation.planner = self.planner
 
-        self.person_model = getattr(self.app, "personModel", None)
+        self.person_model = None
         self.person_bounds = None
-        if self.person_model is not None:
+        world = getattr(self.app, "world", None)
+        if world is not None and world.person is not None:
+            self.person_model = world.person.node
             self.person_bounds = self.get_object_bounds(self.person_model)
 
         # Setup the collision segments used to sense objects in the scene.
