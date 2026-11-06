@@ -14,6 +14,7 @@ from flight.avoidance import AvoidancePlanner
 from flight.movement import move_toward
 from flight.navigation import NavigationController
 from sensing.lidar_visual import LidarVisual
+from sensing.helpers import get_object_bounds, get_obstacle_detections, extract_obstacle_info
 import math
 
 
@@ -72,7 +73,9 @@ class LidarController:
         # Avoidance state — now owned by AvoidancePlanner
         self.planner = AvoidancePlanner(
                 app=self.app,
+                navigation=self.navigation,
                 speed=speed,
+                scan_interval=self.scan_interval,
                 clearance_margin=self.clearance_margin,
                 lookahead_distance=self.lookahead_distance,
                 path_corner_offset=self.path_corner_offset,
@@ -189,17 +192,7 @@ class LidarController:
     # ------------------------------------------------------------------
 
     def get_object_bounds(self, obstacle):
-        """
-        Get an object's tight bounding box in world coordinates.
-
-        The returned minimum and maximum points are aligned with the
-        world's X, Y, and Z axes.
-        """
-        result = obstacle.getTightBounds(self.app.render)
-        if result is None:
-            return None
-        obstacle_min, obstacle_max = result
-        return obstacle_min, obstacle_max
+        return get_object_bounds(self.app.render, obstacle)
 
     # ------------------------------------------------------------------
     # TRAJECTORY AND OBJECT DETECTION
@@ -617,48 +610,10 @@ class LidarController:
         return self.scan_for_person()
 
     def get_obstacle_detections(self, detections):
-        """
-        Filter the detected objects to return obstacles only.
-
-        People and other tagged objects should not automatically trigger
-        obstacle avoidance.
-        """
-        obstacle_detections = []
-        for detection in detections:
-            if detection.object_type == "obstacle":
-                obstacle_detections.append(detection)
-        return obstacle_detections
+        return get_obstacle_detections(detections)
 
     def extract_obstacle_info(self, detections):
-        """
-        Extract useful obstacle information for other systems.
-
-        NOTE: PBI-8 can use this information to determine how much
-        the drone needs to adjust its altitude.
-        """
-        obstacle_info = []
-
-        for detection in detections:
-            obstacle_min, obstacle_max = detection.bounds
-            position = Point3(
-                (obstacle_min.x + obstacle_max.x) / 2,
-                (obstacle_min.y + obstacle_max.y) / 2,
-                (obstacle_min.z + obstacle_max.z) / 2
-            )
-
-            obstacle_info.append({
-                "object": detection.object,
-                "name": detection.object.getName(),
-                "object_type": detection.object_type,
-                "position": position,
-                "distance": detection.distance,
-                "height": obstacle_max.z - obstacle_min.z,
-                "bottom_z": obstacle_min.z,
-                "top_z": obstacle_max.z,
-                "bounds": detection.bounds,
-                "distance_is_estimated": detection.distance_is_estimated
-            })
-        return obstacle_info
+        return extract_obstacle_info(detections)
 
     def report_movement_blocked(self, obstacle):
         self.planner.report_movement_blocked(obstacle)

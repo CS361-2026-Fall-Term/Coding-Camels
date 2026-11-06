@@ -2,6 +2,7 @@
 import math
 from panda3d.core import Point3, Vec3
 from flight.movement import move_toward
+from sensing.helpers import get_object_bounds
 
 
 class AvoidancePlanner:
@@ -12,10 +13,12 @@ class AvoidancePlanner:
     dependencies instead.
     """
 
-    def __init__(self, app, speed, clearance_margin, lookahead_distance,
+    def __init__(self, app, navigation, speed, scan_interval, clearance_margin, lookahead_distance,
                  path_corner_offset, drone_clearance):
         self.app = app
+        self.navigation = navigation
         self.speed = speed
+        self.scan_interval = scan_interval
         self.avoidance_speed = speed
         self.clearance_margin = clearance_margin
         self.lookahead_distance = lookahead_distance
@@ -349,7 +352,7 @@ class AvoidancePlanner:
             for obstacle in obstacle_manager.obstacles:
                 if obstacle in candidates:
                     continue
-                bounds = self.app.lidar.get_object_bounds(obstacle)
+                bounds = get_object_bounds(self.app.render, obstacle)
                 if bounds is None:
                     continue
                 candidates[obstacle] = Detection(
@@ -397,14 +400,14 @@ class AvoidancePlanner:
         )
 
     def report_movement_blocked(self, obstacle):
-        if any(self.app.drone._keys.values()) and not self.app.lidar.route_active:
+        if any(self.app.drone._keys.values()) and not self.navigation.route_active:
             return
-        bounds = self.app.lidar.get_object_bounds(obstacle)
+        bounds = get_object_bounds(self.app.render, obstacle)
         if bounds is None:
             return
         self.collision_clearance[obstacle] = min(
             self.collision_clearance.get(obstacle, 0.0)
-            + max(0.5, self.speed * self.app.lidar.scan_interval),
+            + max(0.5, self.speed * self.scan_interval),
             4.0,
         )
         from sensing.lidar import Detection
@@ -413,11 +416,10 @@ class AvoidancePlanner:
             distance=0.0, distance_is_estimated=True,
         )
         self.remember_obstacles([detection])
-        lidar = self.app.lidar
-        if lidar.route_active:
-            if lidar.route_index >= len(lidar.route):
+        if self.navigation.route_active:
+            if self.navigation.route_index >= len(self.navigation.route):
                 return
-            goal = Point3(lidar.route[lidar.route_index])
+            goal = Point3(self.navigation.route[self.navigation.route_index])
         elif self.avoidance_active and self.avoidance_target is not None:
             goal = Point3(self.avoidance_target)
         elif self.trip_destination is not None:
@@ -433,7 +435,7 @@ class AvoidancePlanner:
         self.remember_obstacles(obstacle_detections)
         known_obstacles = self.get_known_obstacles()
         rectangles = self.get_expanded_obstacle_rectangles(known_obstacles)
-        if not self.app.lidar.route_active:
+        if not self.navigation.route_active:
             destination_blocker = self.get_destination_blocking_obstacle(
                 target, known_obstacles
             )
