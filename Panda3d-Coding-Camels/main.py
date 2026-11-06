@@ -5,13 +5,13 @@ from panda3d.core import (
     Material, Point3, CollisionNode, CollisionRay,
     CollisionTraverser, CollisionHandlerQueue, BitMask32
 )
-from direct.gui.DirectGui import DirectButton, DirectEntry
 from flight.drone import Drone
 from ui.hud import HUD
 from ui.minimap import Minimap
 from ui.lidar_corridor_visual import LidarCorridorVisual
 from ui.person_cone_visual import PersonConeVisual
 from ui.waypoint_markers import WaypointMarkers
+from ui.waypoint_entry import WaypointEntry
 from sensing.lidar import LidarController
 from world.collision_masks import add_lidar_collision_box 
 from world.obstacles import ObstacleManager
@@ -215,23 +215,6 @@ class main(ShowBase):
         # lidar.py's report_person_detections() method??
         # ------------------------------------------------------------------
 
-        global entry
-        entry = DirectEntry(
-            scale=0.07, initialText="0,0,0", numLines=1,
-            parent=base.a2dTopLeft,
-            command=self.confirm_coord
-        )
-        entry.setPos(0.08, -0.12, -0.4)
-        self.button = DirectButton(
-            text=(
-                "Confirm",
-            ),
-            scale=0.05,
-            parent=base.a2dTopLeft,
-            pos=(0.9, -0.12, -0.4),
-            command=self.confirm_coord
-        )
-
         self.cam_distance = 20.0
         self.cam_heading = 0.0
         self.cam_pitch = 20.0
@@ -244,6 +227,12 @@ class main(ShowBase):
             drone=self.drone,
             get_terrain_z=self.get_terrain_z,
             terrain_clearance=TERRAIN_CLEARANCE,
+        )
+
+        self.waypoint_entry = WaypointEntry(
+            base=self,
+            task_mgr=self.taskMgr,
+            on_submit=self._on_waypoint_submitted,
         )
 
         # ------------------------------------------------------------------
@@ -328,44 +317,15 @@ class main(ShowBase):
             if position.z < minimum_z:
                 self.drone.node.setZ(self.render, minimum_z)
 
-    def confirm_coord(self, text=None):
-        entered_with_keyboard = text is not None
-        if text is None:
-            text = entry.get()
-        entry["focus"] = 0
-        if entered_with_keyboard:
-            self.taskMgr.remove("release_destination_entry_focus")
-            self.taskMgr.doMethodLater(
-                0.01,
-                self.release_destination_entry_focus,
-                "release_destination_entry_focus"
-            )
-        try:
-            coords = [float(x.strip()) for x in text.split(",")]
-            if len(coords) != 3:
-                print(ValueError("Please enter exactly three coordinates."))
-                return
-            x, y, z = coords
-            # Treat the entered z as clearance above terrain. If you'd rather
-            # ignore the entered z and use the constant, drop the `- z` part.
-            waypoint = self._snapped_waypoint(x, y, z if z > 0 else TERRAIN_CLEARANCE)
-            self.drone.enqueue_waypoint(waypoint)
 
-            self.drone_is_done = False
-            self._sync_destination_from_queue()
-            self.waypoint_markers.refresh(self.drone.waypoints)
-            print(f"Enqueued waypoint: {coords}. Queue length: {len(self.drone.waypoints)}")
-        except ValueError as e:
-            print(f"Invalid input: {e}")
-
-
-
-
-    def release_destination_entry_focus(self, task):
-        """Release keyboard focus after DirectEntry's Enter event completes."""
-        entry["focus"] = 0
-        entry.guiItem.setFocus(False)
-        return task.done
+    def _on_waypoint_submitted(self, x, y, z):
+        """Handle a validated waypoint submission from WaypointEntry."""
+        waypoint = self._snapped_waypoint(x, y, z if z > 0 else TERRAIN_CLEARANCE)
+        self.drone.enqueue_waypoint(waypoint)
+        self.drone_is_done = False
+        self._sync_destination_from_queue()
+        self.waypoint_markers.refresh(self.drone.waypoints)
+        print(f"Enqueued waypoint: {[x, y, z]}. Queue length: {len(self.drone.waypoints)}")
 
 
     def update(self, task):
