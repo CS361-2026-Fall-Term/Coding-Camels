@@ -9,7 +9,8 @@ from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from flight.drone import Drone, DroneLabel
 from ui.minimap import Minimap
-from lidar import LidarController, add_lidar_collision_box, add_lidar_collision_mask
+from lidar import LidarController
+from world.collision_masks import add_lidar_collision_box 
 from obstacles import ObstacleManager
 from world.ground_collision import GroundHeightIndex
 import math
