@@ -9,6 +9,7 @@ from world.collision_masks import (
     LIDAR_COLLISION_MASK,
     PERSON_DETECTOR_MASK,
 )
+from sensing.lidar_visual import LidarVisual
 import math
 
 class LidarController:
@@ -30,7 +31,7 @@ class LidarController:
         self.scan_elapsed = self.scan_interval
         self.person_scan_interval = 0.10
         self.person_scan_elapsed = self.person_scan_interval
-        self.visual_elapsed = self.scan_interval
+
         # Manual movement is stopped when an obstacle is this close.
         # This allows the user to keep rotating while translation is blocked.
         self.manual_stop_distance = max(2.5, self.speed * self.scan_interval * 2.0)
@@ -133,72 +134,26 @@ class LidarController:
         )
 
         # LIDAR visualization
-        self.visual = None
-        self.visual_direction = Vec3(1, 0, 0)
+        self.lidar_visual = LidarVisual(
+                render=self.app.render,
+                scan_range=self.range,
+                width=self.width,
+                height=self.height,
+                scan_interval=self.scan_interval,
+                )
         self.person_cone_visual = None
         self.person_cone_outline = None
         self.build_person_cone_visual()
 
-    # ------------------------------------------------------------------
-    # LIDAR VISUALIZATION
-    # ------------------------------------------------------------------
-
     def update_visual(self, pos, direction, obstacle_detected):
-        """
-        Draw the projected LIDAR sensing corridor.
+        self.lidar_visual.update(pos, direction, obstacle_detected)
 
-        The corridor follows the supplied direction instead of always
-        pointing along the world's X axis.
-        """
-        if self.visual is not None:
-            self.visual.removeNode()
-            self.visual = None
-        direction = Vec3(direction)
-        if direction.length() == 0:
-            return
-        direction.normalize()
-
-        # Calculate a horizontal perpendicular vector for the corridor.
-        side = Vec3(-direction.y, direction.x, 0)
-
-        if side.length() == 0:
-            side = Vec3(1, 0, 0)
-        else:
-            side.normalize()
-        end_pos = pos + direction * self.range
-
-        # The color indicates whether an obstacle is currently detected.
-        lines = LineSegs()
-        if obstacle_detected:
-            lines.setColor(1, 0, 0, 1)
-        else:
-            lines.setColor(0, 1, 0, 1)
-        lines.setThickness(3)
-
-        # Four corners at the beginning and end of the sensing corridor.
-        start_corners = [
-            pos + side * self.width + Vec3(0, 0, self.height / 2),
-            pos - side * self.width + Vec3(0, 0, self.height / 2),
-            pos - side * self.width - Vec3(0, 0, self.height / 2),
-            pos + side * self.width - Vec3(0, 0, self.height / 2)
-        ]
-
-        end_corners = [
-            end_pos + side * self.width + Vec3(0, 0, self.height / 2),
-            end_pos - side * self.width + Vec3(0, 0, self.height / 2),
-            end_pos - side * self.width - Vec3(0, 0, self.height / 2),
-            end_pos + side * self.width - Vec3(0, 0, self.height / 2)
-        ]
-
-        for i in range(4):
-            next_index = (i + 1) % 4
-            lines.moveTo(start_corners[i])
-            lines.drawTo(start_corners[next_index])
-            lines.moveTo(end_corners[i])
-            lines.drawTo(end_corners[next_index])
-            lines.moveTo(start_corners[i])
-            lines.drawTo(end_corners[i])
-        self.visual = self.app.render.attachNewNode(lines.create())
+    def update_heading_visual(self, dt, obstacle_detected=False, target=None):
+        drone_pos = Point3(self.app.drone.node.getPos(self.app.render))
+        drone_forward = self.app.drone.get_forward_direction()
+        self.lidar_visual.update_from_drone(
+            dt, drone_pos, drone_forward, obstacle_detected, target
+        )
 
     # ------------------------------------------------------------------
     # OBJECT BOUNDS AND GEOMETRY
@@ -1361,9 +1316,7 @@ class LidarController:
 
             print("LIDAR: Flight route complete.")
 
-            if self.visual is not None:
-                self.visual.removeNode()
-                self.visual = None
+            self.lidar_visual.clear()
             return
 
         target = self.route[self.route_index]
@@ -1372,20 +1325,6 @@ class LidarController:
         if reached:
             self.route_index += 1
 
-    def update_heading_visual(self, dt, obstacle_detected=False, target=None):
-        """Refresh the visible LIDAR corridor so it follows the drone's yaw."""
-        self.visual_elapsed += dt
-        if self.visual_elapsed < self.scan_interval:
-            return
-        self.visual_elapsed = 0.0
-        drone_pos = Point3(self.app.drone.node.getPos(self.app.render))
-        direction = self.app.drone.get_forward_direction()
-        if target is not None:
-            direction = Vec3(target) - drone_pos
-            if direction.length() == 0:
-                direction = self.app.drone.get_forward_direction()
-        self.visual_direction = Vec3(direction)
-        self.update_visual(drone_pos, self.visual_direction, obstacle_detected)
 
     def scan_manual_movement(self, drone_pos, movement):
         """Scan in the direction of the manual movement being requested."""
@@ -1401,13 +1340,8 @@ class LidarController:
 
         # The visual corridor follows yaw; collision segments follow movement.
         facing_direction = self.app.drone.get_forward_direction()
-        self.visual_direction = Vec3(facing_direction)
-        self.update_visual(
-            drone_pos,
-            self.visual_direction,
-            len(obstacle_detections) > 0
-        )
-        self.visual_elapsed = 0.0
+        self.update_visual(drone_pos, Vec3(facing_direction), len(obstacle_detections) > 0)
+        self.lidar_visual.visual_elapsed = 0.0
         return obstacle_detections
 
     def update(self, dt, destination):
@@ -1609,14 +1543,9 @@ class LidarController:
         facing_direction = Vec3(target) - drone_pos
         if facing_direction.length() == 0:
             facing_direction = drone.get_forward_direction()
-        self.visual_direction = Vec3(facing_direction)
-        self.update_visual(
-            drone_pos,
-            self.visual_direction,
-            len(obstacle_detections) > 0
-        )
-        self.visual_elapsed = 0.0
-
+        self.update_visual(drone_pos, Vec3(facing_direction), len(obstacle_detections) > 0)
+        self.lidar_visual.visual_elapsed = 0.0
+                
         avoidance_goal = (
             self.trip_destination
             if not self.route_active and self.trip_destination is not None
