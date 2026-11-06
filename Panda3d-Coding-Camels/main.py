@@ -1,29 +1,29 @@
 from direct.showbase.ShowBase import ShowBase
-from panda3d.core import AmbientLight, DirectionalLight
-from world.world import World
-from sensing.lidar import LidarController
-from flight.drone import Drone
-from ui.hud import HUD
-from ui.minimap import Minimap
-from ui.lidar_corridor_visual import LidarCorridorVisual
-from ui.person_cone_visual import PersonConeVisual
-from ui.waypoint_markers import WaypointMarkers
-from ui.waypoint_entry import WaypointEntry
-import math
-import random
-
 from panda3d.core import loadPrcFileData
+
+from app.config import (
+    STARTING_POSITION,
+    TERRAIN_CLEARANCE,
+    PERSON_X_POSITION,
+    PERSON_Y_POSITION,
+)
+from app.lights import setup_lights
+from flight.drone import Drone
+from sensing.lidar import LidarController
+from ui.hud import HUD
+from ui.lidar_corridor_visual import LidarCorridorVisual
+from ui.minimap import Minimap
+from ui.person_cone_visual import PersonConeVisual
+from ui.waypoint_entry import WaypointEntry
+from ui.waypoint_markers import WaypointMarkers
+from world.world import World
+
+import math
+
 loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
 
-
-STARTING_POSITION = [0, 0, 0]
 DESTINATION_POSITION = [0, 0, 0]
-TERRAIN_CLEARANCE = 30.0
-
-PERSON_X_POSITION = random.randint(-200, 200)
-PERSON_Y_POSITION = random.randint(-200, 200)
-
 
 #Lauren - add new showbase for new window? how to connect to existing showbase?
 
@@ -31,17 +31,8 @@ class main(ShowBase):
     def __init__(self):
         ShowBase.__init__(self)
 
-
-        alight = AmbientLight('alight')
-        alight.setColor((0.6, 0.6, 0.6, 1))
-        alnp = self.render.attachNewNode(alight)
-        self.render.setLight(alnp)
-
-        dlight = DirectionalLight('dlight')
-        dlight.setColor((0.4, 0.4, 0.4, 1))
-        dlnp = self.render.attachNewNode(dlight)
-        dlnp.setHpr(0, -60, 0)
-        self.render.setLight(dlnp)
+        # Setup scene lights
+        setup_lights(self.render)
         self.setBackgroundColor((0.569, 0.847, 1.0, 1))
 
         self.drone_is_done = False
