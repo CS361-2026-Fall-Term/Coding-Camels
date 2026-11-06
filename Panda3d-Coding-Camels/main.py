@@ -9,6 +9,7 @@ from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
 from flight.drone import Drone, DroneLabel
 from ui.minimap import Minimap
+from ui.lidar_corridor_visual import LidarCorridorVisual
 from sensing.lidar import LidarController
 from world.collision_masks import add_lidar_collision_box 
 from world.obstacles import ObstacleManager
@@ -165,6 +166,16 @@ class main(ShowBase):
 
         # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, self.drone.get_speed())
+
+        # Construct the LIDAR corridor visual and inject it into sensing.
+        # This lives in ui/ because it's an operator indicator, not a sensor reading.
+        self.lidar.lidar_visual = LidarCorridorVisual(
+            render=self.render,
+            scan_range=self.lidar.range,
+            width=self.lidar.width,
+            height=self.lidar.height,
+            scan_interval=self.lidar.scan_interval,
+        )
 
         # Create randomly positioned obstacles with LIDAR collision volumes.
         self.obstacle_manager = ObstacleManager(self)

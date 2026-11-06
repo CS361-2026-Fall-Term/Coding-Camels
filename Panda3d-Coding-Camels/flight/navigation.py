@@ -260,7 +260,6 @@ class NavigationController:
         self.sensing.update_visual(
             drone_pos, Vec3(facing_direction), len(obstacle_detections) > 0
         )
-        self.sensing.lidar_visual.visual_elapsed = 0.0
 
         avoidance_goal = (
             self.planner.trip_destination

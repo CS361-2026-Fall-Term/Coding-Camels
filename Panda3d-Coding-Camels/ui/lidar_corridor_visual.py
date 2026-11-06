@@ -1,7 +1,16 @@
+"""LIDAR sensing corridor visualization.
+
+This is a display-only indicator: it shows the operator where the drone is
+scanning, not what it actually sees. It renders the LIDAR rays' bounding
+corridor as a wireframe box that follows the drone's heading.
+
+Not to be confused with anything the sensing layer produces — the sensing
+layer returns `Detection` objects; this class just draws a helper box.
+"""
 from panda3d.core import Vec3, Point3, LineSegs
 
 
-class LidarVisual:
+class LidarCorridorVisual:
     """Renders the LIDAR sensing corridor as a wireframe box."""
 
     def __init__(self, render, scan_range, width, height, scan_interval):
