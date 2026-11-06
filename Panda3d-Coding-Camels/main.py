@@ -1,10 +1,9 @@
 from direct.showbase.ShowBase import ShowBase
-from panda3d.core import (
-    ShaderTerrainMesh, Vec3, Vec4,
-    TextNode, AmbientLight, DirectionalLight,
-    Material, Point3, CollisionNode, CollisionRay,
-    CollisionTraverser, CollisionHandlerQueue, BitMask32
-)
+from panda3d.core import AmbientLight, DirectionalLight, Material
+from world.collision_masks import add_lidar_collision_box 
+from world.obstacles import ObstacleManager
+from world.terrain import Terrain
+from sensing.lidar import LidarController
 from flight.drone import Drone
 from ui.hud import HUD
 from ui.minimap import Minimap
@@ -12,10 +11,6 @@ from ui.lidar_corridor_visual import LidarCorridorVisual
 from ui.person_cone_visual import PersonConeVisual
 from ui.waypoint_markers import WaypointMarkers
 from ui.waypoint_entry import WaypointEntry
-from sensing.lidar import LidarController
-from world.collision_masks import add_lidar_collision_box 
-from world.obstacles import ObstacleManager
-from world.ground_collision import GroundHeightIndex
 import math
 import random
 
@@ -26,11 +21,7 @@ loadPrcFileData("", "model-cache-textures #f")
 
 STARTING_POSITION = [0, 0, 0]
 DESTINATION_POSITION = [0, 0, 0]
-TERRAIN_CLEARANCE = 30.0   # world units above terrain for every waypoint
-# implement a check into waypoint/search algorithm based on Lauren's PBI so that the drone
-# is never aiming for a destination that is below ground.
-ELEVATION_OFFSET = 80.0
-
+TERRAIN_CLEARANCE = 30.0
 
 PERSON_X_POSITION = random.randint(-200, 200)
 PERSON_Y_POSITION = random.randint(-200, 200)
@@ -57,49 +48,8 @@ class main(ShowBase):
 
         self.drone_is_done = False
 
-        self.terrainModel = self.loader.loadModel("assets/rw.obj")
-        self.terrainModel.setTwoSided(True)
-
-        # Tag the terrain so other systems can identify it.
-        self.terrainModel.setTag("object_type", "terrain")
-
-        terrain = self.terrainModel.find("**/terrain")
-        if terrain.isEmpty():
-            raise RuntimeError("Could not find the terrain node in assets/rw.obj")
-        terrain_material = Material()
-        terrain_material.setAmbient(Vec4(0.12, 0.28, 0.10, 1))
-        terrain_material.setDiffuse(Vec4(0.12, 0.28, 0.10, 1))
-        terrain_material.setSpecular(Vec4(0, 0, 0, 1))
-        terrain_material.setShininess(0)
-        terrain.setMaterial(terrain_material, 1)
-        self.terrainModel.reparentTo(self.render)
-        self.terrainModel.setPos(0, 0, -1 * ELEVATION_OFFSET)
-        self.terrainModel.setHpr(0, 90, 0)
-        self.terrainModel.setScale(5.0)
-        self.terrainModel.reparent_to(self.render)
-
-
-        # Build once: flight queries inspect only nearby indexed triangles.
-        self.ground_index = GroundHeightIndex.from_model(terrain, self.render)
-
-        # ------------------------------------------------------------------
-        # TERRAIN HEIGHT COLLISION EXAMPLE
-        #
-        # This is the existing Panda3D collision-ray example.
-        # It is separate from the LIDAR sensing system.
-        # ------------------------------------------------------------------
-
-        terrain.set_collide_mask(CollisionNode.get_default_collide_mask())
-        self._traverser = CollisionTraverser()
-        self._queue = CollisionHandlerQueue()
-
-        self._ray_node = CollisionNode("z_picker_ray")
-        self._ray_node.setIntoCollideMask(BitMask32.allOff())
-        self._ray_solid = CollisionRay()
-        self._ray_node.add_solid(self._ray_solid)
-        self._ray_np = self.render.attach_new_node(self._ray_node)
-
-        self._traverser.add_collider(self._ray_np, self._queue)
+        # Load Terrain
+        self.terrain = Terrain(self.render, self.loader)
 
         # ------------------------------------------------------------------
         # MISSING PERSON MODEL
@@ -124,7 +74,9 @@ class main(ShowBase):
 
         person.setMaterial(person_material, 1)
         self.personModel.reparentTo(self.render)
-        PERSON_Z_POSITION = self.get_terrain_z(PERSON_X_POSITION,PERSON_Y_POSITION)
+
+        PERSON_Z_POSITION = self.terrain.get_z(PERSON_X_POSITION,PERSON_Y_POSITION)
+
         self.personModel.setPos(PERSON_X_POSITION, PERSON_Y_POSITION, PERSON_Z_POSITION)
         self.personModel.setHpr(0, 90, 0)
         self.personModel.setScale(5.0)
@@ -134,9 +86,6 @@ class main(ShowBase):
         add_lidar_collision_box(self.personModel)
 
         print("THE PERSON MODEL IS AT LOCATION: "+ str(PERSON_X_POSITION) +", " + str(PERSON_Y_POSITION)+", " + str(PERSON_Z_POSITION))
-
-
-        self.terrain_node = ShaderTerrainMesh()
 
         # Construct Minimap (birds-eye-view of the entire map)
         self.minimap = Minimap(self)   #try to pass groundObj reference to set view angle???
@@ -161,10 +110,10 @@ class main(ShowBase):
         half_x = max(abs(lower.x - position.x), abs(upper.x - position.x))
         half_y = max(abs(lower.y - position.y), abs(upper.y - position.y))
         self.drone_ground_radius = math.hypot(half_x, half_y)
-        self.ground_xy = None
-        self.ground_height = None
-        self.keep_drone_above_ground()
 
+        self.terrain.clamp_drone(
+            self.drone, self.drone_bottom_offset, self.drone_ground_radius
+        )
 
         # Initialize LIDAR after the drone has been created.
         self.lidar = LidarController(self, self.drone.get_speed())
@@ -188,7 +137,9 @@ class main(ShowBase):
         # Create randomly positioned obstacles with LIDAR collision volumes.
         self.obstacle_manager = ObstacleManager(self)
         self.obstacle_manager.clear_starting_position()
-        self.keep_drone_above_ground()
+        self.terrain.clamp_drone(
+            self.drone, self.drone_bottom_offset, self.drone_ground_radius
+        )
 
         # ------------------------------------------------------------------
         # TODO: SEARCH ALGO INTEGRATION
@@ -225,7 +176,7 @@ class main(ShowBase):
         self.hud = HUD(
             base=self,
             drone=self.drone,
-            get_terrain_z=self.get_terrain_z,
+            get_terrain_z=self.terrain.get_z,
             terrain_clearance=TERRAIN_CLEARANCE,
         )
 
@@ -250,22 +201,6 @@ class main(ShowBase):
 
         self.taskMgr.add(self.update, "update")
 
-        #  Function to query the Z coordinate at any given X and Y
-    def get_terrain_z(self, x, y):
-        """World-space z of the terrain at (x, y). Returns 0 if the ray misses."""
-        self._ray_solid.set_origin(Point3(x, y, 1000.0))
-        self._ray_solid.set_direction(Vec3(0, 0, -1))
-        self._traverser.traverse(self.render)
-        if self._queue.get_num_entries() > 0:
-            self._queue.sort_entries()
-            return self._queue.get_entry(0).get_surface_point(self.render).get_z()
-        return 0.0
-
-    def _snapped_waypoint(self, x, y, clearance=None):
-        if clearance is None:
-            clearance = TERRAIN_CLEARANCE
-        return (x, y, self.get_terrain_z(x, y) + clearance)
-
     def _sync_destination_from_queue(self):
         """Push the current destination and queue to the HUD."""
         global DESTINATION_POSITION
@@ -283,44 +218,15 @@ class main(ShowBase):
         route = [(50, 50), (50, -50), (-50, -50), (-50, 50), (PERSON_X_POSITION, PERSON_Y_POSITION)] #Add a waypoint over person
         # Set z value to at least TERRAIN_CLEARANCE above terrain
         for x, y in route:
-            self.drone.enqueue_waypoint(self._snapped_waypoint(x, y))
+            self.drone.enqueue_waypoint(
+                self.terrain.snapped_waypoint(x, y, TERRAIN_CLEARANCE)
+            )
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
 
-    def keep_drone_above_ground(self):
-        """Clamp the drone's bottom to terrain after any movement source."""
-        position = self.drone.node.getPos(self.render)
-
-        # define map boundaires
-        min_bound, max_bound = self.terrainModel.getTightBounds(self.render)
-        min_x, max_x = min_bound.x, max_bound.x
-        min_y, max_y = min_bound.y, max_bound.y
-
-        clamped_x = max(min_x, min(position.x, max_x))
-        clamped_y = max(min_y, min(position.y, max_y))
-
-        if clamped_x != position.x or clamped_y != position.y:
-            self.drone.node.setX(self.render, clamped_x)
-            self.drone.node.setY(self.render, clamped_y)
-            position = self.drone.node.getPos(self.render)
-
-        xy = (position.x, position.y)
-        if xy != self.ground_xy:
-            radius = self.drone_ground_radius
-            self.ground_height = self.ground_index.max_height(
-                position.x - radius, position.y - radius,
-                position.x + radius, position.y + radius,
-            )
-            self.ground_xy = xy
-        if self.ground_height is not None:
-            minimum_z = self.ground_height - self.drone_bottom_offset + 0.05
-            if position.z < minimum_z:
-                self.drone.node.setZ(self.render, minimum_z)
-
-
     def _on_waypoint_submitted(self, x, y, z):
         """Handle a validated waypoint submission from WaypointEntry."""
-        waypoint = self._snapped_waypoint(x, y, z if z > 0 else TERRAIN_CLEARANCE)
+        waypoint = self.terrain.snapped_waypoint(x, y, z if z > 0 else TERRAIN_CLEARANCE)
         self.drone.enqueue_waypoint(waypoint)
         self.drone_is_done = False
         self._sync_destination_from_queue()
@@ -333,7 +239,9 @@ class main(ShowBase):
 
         previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
-        self.keep_drone_above_ground()
+        self.terrain.clamp_drone(
+            self.drone, self.drone_bottom_offset, self.drone_ground_radius
+        )
         blocked_obstacle = self.obstacle_manager.constrain_movement(previous_position)
         if blocked_obstacle is not None:
             self.lidar.report_movement_blocked(blocked_obstacle)
