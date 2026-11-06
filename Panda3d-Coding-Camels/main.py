@@ -5,11 +5,12 @@ from panda3d.core import (
     Material, Point3, CollisionNode, CollisionRay,
     CollisionTraverser, CollisionHandlerQueue, BitMask32
 )
-from direct.gui.OnscreenText import OnscreenText
 from direct.gui.DirectGui import DirectButton, DirectEntry
-from flight.drone import Drone, DroneLabel
+from flight.drone import Drone
+from ui.hud import HUD
 from ui.minimap import Minimap
 from ui.lidar_corridor_visual import LidarCorridorVisual
+from ui.person_cone_visual import PersonConeVisual
 from sensing.lidar import LidarController
 from world.collision_masks import add_lidar_collision_box 
 from world.obstacles import ObstacleManager
@@ -177,6 +178,12 @@ class main(ShowBase):
             scan_interval=self.lidar.scan_interval,
         )
 
+        self.lidar.person_cone_visual = PersonConeVisual(
+            render=self.render,
+            base_range=self.lidar.range,
+            # ray_count defaults to 3; matches the old behavior
+        )
+
         # Create randomly positioned obstacles with LIDAR collision volumes.
         self.obstacle_manager = ObstacleManager(self)
         self.obstacle_manager.clear_starting_position()
@@ -207,24 +214,6 @@ class main(ShowBase):
         # lidar.py's report_person_detections() method??
         # ------------------------------------------------------------------
 
-        # Add instructions
-        self.inst1 = OnscreenText(text="[Space]: Raise Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
-                        shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-                        pos=(0.08, -0.06 - 0.04), align=TextNode.ALeft)
-        self.inst2 = OnscreenText(text="[Control]: Lower Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
-                        shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-                        pos=(0.08, -0.12 - 0.04), align=TextNode.ALeft)
-        self.inst3 = OnscreenText(text="[Mouse]: Panning and Zooming", style=1, fg=(1, 1, 1, 1), scale=.05,
-                        shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-                        pos=(0.08, -0.18 - 0.04), align=TextNode.ALeft)
-        self.status_label = OnscreenText(text="", style=1, fg=(1, 1, 1, 1), scale=0.05,
-                        shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-                        pos=(0.08, -0.28), align=TextNode.ALeft)
-        self.person_found_label = OnscreenText(
-                        text="", style=1, fg=(0.2, 1, 0.2, 1), scale=0.12,
-                        shadow=(0, 0, 0, 1), parent=self.aspect2d,
-                        pos=(0, 0), align=TextNode.ACenter)
-
         global entry
         entry = DirectEntry(
             scale=0.07, initialText="0,0,0", numLines=1,
@@ -241,20 +230,6 @@ class main(ShowBase):
             pos=(0.9, -0.12, -0.4),
             command=self.confirm_coord
         )
-        self.inst4 = OnscreenText(text=f"Destination: {DESTINATION_POSITION}", style=1, fg=(1, 1, 1, 1), scale=.05,
-                shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-                pos=(0.08, -0.44 - 0.04), align=TextNode.ALeft)
-        self.queue_label = OnscreenText(
-                text="Queue: []", style=1, fg=(1, 1, 1, 1), scale=.05,
-                shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-                pos=(0.08, -0.50 - 0.04), align=TextNode.ALeft,
-            )
-        self.inst5 = OnscreenText(
-                text=f"Waypoints: +{TERRAIN_CLEARANCE:.0f} AGL",
-                style=1, fg=(1, 1, 1, 1), scale=.05,
-                shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-                pos=(0.08, -0.56 - 0.04), align=TextNode.ALeft,
-                )
 
         self.cam_distance = 20.0
         self.cam_heading = 0.0
@@ -262,7 +237,13 @@ class main(ShowBase):
         self.last_mouse_pos = None
 
         self.drone.bind_keys(self)
-        self.drone_label = DroneLabel(self.render, self.drone.node, self.get_terrain_z)
+
+        self.hud = HUD(
+            base=self,
+            drone=self.drone,
+            get_terrain_z=self.get_terrain_z,
+            terrain_clearance=TERRAIN_CLEARANCE,
+        )
 
         # ------------------------------------------------------------------
         # INITIAL ROUTE
@@ -295,23 +276,17 @@ class main(ShowBase):
             clearance = TERRAIN_CLEARANCE
         return (x, y, self.get_terrain_z(x, y) + clearance)
 
-    def _format_waypoint(self, wp):
-        """Show (x, y) plus clearance above terrain instead of world z."""
-        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
-        return f"({wp.x:.1f}, {wp.y:.1f}, +{clearance:.1f})"
-
     def _sync_destination_from_queue(self):
+        """Push the current destination and queue to the HUD."""
         global DESTINATION_POSITION
         wp = self.drone.current_waypoint
         if wp is not None:
             DESTINATION_POSITION = [wp.x, wp.y, wp.z]
-            self.inst4.setText(f"Destination: {self._format_waypoint(wp)}")
         else:
             p = self.drone.position
             DESTINATION_POSITION = [p.x, p.y, p.z]
-            self.inst4.setText("Destination: (queue empty)")
-        formatted = [self._format_waypoint(p) for p in self.drone.waypoints]
-        self.queue_label.setText("Queue: [" + ", ".join(formatted) + "]")
+        self.hud.set_destination(wp)
+        self.hud.set_queue(self.drone.waypoints)
 
     def _refresh_waypoint_markers(self):
         """Draw a green sphere at every queued waypoint; highlight the current one."""
@@ -449,8 +424,7 @@ class main(ShowBase):
             if not self.drone.has_waypoints():
                 self.drone_is_done = True
 
-        self.drone_label.update()
-        self.status_label.setText(self.drone.vertical_state)
+        self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
         return task.cont
 
 main().run()

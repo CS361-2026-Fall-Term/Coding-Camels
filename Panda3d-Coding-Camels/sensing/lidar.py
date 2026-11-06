@@ -1,9 +1,7 @@
 from panda3d.core import (
-    LineSegs, Point3, Vec3, NodePath, BitMask32,
+    Point3, Vec3, NodePath, BitMask32,
     CollisionBox, CollisionNode, CollisionSegment,
     CollisionTraverser, CollisionHandlerQueue,
-    Geom, GeomNode, GeomTriangles, GeomVertexData,
-    GeomVertexFormat, GeomVertexWriter, TransparencyAttrib
 )
 from dataclasses import dataclass, field
 from world.collision_masks import (
@@ -41,8 +39,7 @@ class LidarController:
         self.height = 2.0
         # Five sideways positions and three heights create fifteen path rays.
         self.side_ray_count = 5
-        # The person-cone visualization uses its own 3-by-3 ray layout.
-        self.ray_count = 3
+
         self.height_offsets = (-self.height / 2, 0, self.height / 2)
 
         self.last_detections: list[Detection] = []
@@ -88,7 +85,6 @@ class LidarController:
         self.navigation.sensing = self
         self.navigation.planner = self.planner
 
-        self.detected_persons = set()
         self.person_model = getattr(self.app, "personModel", None)
         self.person_bounds = None
         if self.person_model is not None:
@@ -130,9 +126,6 @@ class LidarController:
         self.person_broadphase_np = self.app.render.attachNewNode(
             self.person_broadphase_node
         )
-        self.person_cone_root = self.app.render.attachNewNode(
-            "person_detection_cone_visual_root"
-        )
         self.person_broadphase_traverser.addCollider(
             self.person_broadphase_np,
             self.person_broadphase_queue
@@ -161,8 +154,6 @@ class LidarController:
         # when present, and safely no-op when the sim runs headless.
         self.lidar_visual = None
         self.person_cone_visual = None
-        self.person_cone_outline = None
-        self.build_person_cone_visual()
 
     @property
     def avoidance_active(self):
@@ -484,132 +475,30 @@ class LidarController:
         return max(self.range, terrain_distance)
 
     def update_person_cone_pose(self, origin, direction=None):
-        """Pose and scale the detection proxy and its attached visualization."""
+        """Pose the broadphase proxy and (if present) the UI cone visual.
+
+        Returns (direction, sensor_range) for scan_for_person's range checks.
+        """
         if direction is None:
-            heading = math.radians(
-                self.app.drone.node.getH(self.app.render)
-            )
+            heading = math.radians(self.app.drone.node.getH(self.app.render))
             forward = Vec3(-math.sin(heading), math.cos(heading), 0)
             direction = (
                 forward * math.cos(math.radians(45.0))
                 + Vec3(0, 0, -math.sin(math.radians(45.0)))
             )
         sensor_range = self.get_person_sensor_range(origin)
+        scale = sensor_range / self.range
+
+        # Broadphase proxy (sensing)
         self.person_broadphase_np.setPos(self.app.render, origin)
         self.person_broadphase_np.lookAt(self.app.render, origin + direction)
-        self.person_broadphase_np.setScale(sensor_range / self.range)
-        self.person_cone_root.setPos(self.app.render, origin)
-        self.person_cone_root.lookAt(self.app.render, origin + direction)
-        self.person_cone_root.setScale(sensor_range / self.range)
+        self.person_broadphase_np.setScale(scale)
+
+        # Visual (ui) — injected by main.py, optional
+        if self.person_cone_visual is not None:
+            self.person_cone_visual.set_pose(origin, direction, sensor_range)
+
         return direction, sensor_range
-
-    def get_person_cone_directions(self, direction, right, cone_up):
-        """Return nine rays spread 20 degrees around the sensor centerline."""
-        directions = []
-        angle_offsets = (-20.0, 0.0, 20.0)
-        for horizontal_angle in angle_offsets:
-            horizontal_spread = math.tan(math.radians(horizontal_angle))
-            for vertical_angle in angle_offsets:
-                vertical_spread = math.tan(math.radians(vertical_angle))
-                ray_direction = Vec3(
-                    direction
-                    + right * horizontal_spread
-                    + cone_up * vertical_spread
-                )
-                ray_direction.normalize()
-                directions.append(ray_direction)
-        return directions
-
-    def build_person_cone_visual(self):
-        """Draw the translucent detector cone in proxy-local coordinates."""
-        # The broadphase node is aimed down 45 degrees during person scans.
-        # Build along its local +Y axis so the visual receives that same pose
-        # exactly once, and inherit its altitude-dependent range scale.
-        direction = Vec3(0, 1, 0)
-        right = Vec3(1, 0, 0)
-        cone_up = Vec3(0, 0, 1)
-        directions = self.get_person_cone_directions(direction, right, cone_up)
-        endpoints = [ray_direction * self.range for ray_direction in directions]
-
-        # The detector applies independent +/-20 degree horizontal and
-        # vertical limits, which form a square pyramid capped at sensor range.
-        vertex_data = GeomVertexData(
-            "person_detection_cone",
-            GeomVertexFormat.getV3c4(),
-            Geom.UHStatic
-        )
-        vertex_writer = GeomVertexWriter(vertex_data, "vertex")
-        color_writer = GeomVertexWriter(vertex_data, "color")
-        vertex_writer.addData3f(0, 0, 0)
-        color_writer.addData4f(1.0, 0.45, 0.05, 0.40)
-        for point in endpoints:
-            vertex_writer.addData3f(point)
-            color_writer.addData4f(1.0, 0.45, 0.05, 0.40)
-
-        triangles = GeomTriangles(Geom.UHStatic)
-        # Triangulate each side using all three detector rays on its edge.
-        for column in range(2):
-            triangles.addVertices(0, column + 1, column + 2)
-            triangles.addVertices(0, 7 + column, 8 + column)
-        for row in range(2):
-            triangles.addVertices(0, row * 3 + 3, (row + 1) * 3 + 3)
-            triangles.addVertices(0, row * 3 + 1, (row + 1) * 3 + 1)
-
-        # Close the range cap with the detector's full 3-by-3 endpoint grid.
-        for row in range(2):
-            for column in range(2):
-                top_left = row * 3 + column + 1
-                top_right = top_left + 1
-                bottom_left = top_left + 3
-                bottom_right = bottom_left + 1
-                triangles.addVertices(top_left, top_right, bottom_right)
-                triangles.addVertices(top_left, bottom_right, bottom_left)
-        triangles.closePrimitive()
-
-        cone_geom = Geom(vertex_data)
-        cone_geom.addPrimitive(triangles)
-        cone_node = GeomNode("person_detection_cone")
-        cone_node.addGeom(cone_geom)
-        self.person_cone_visual = self.person_cone_root.attachNewNode(
-            cone_node
-        )
-        self.person_cone_visual.setTransparency(TransparencyAttrib.MAlpha)
-        self.person_cone_visual.setTwoSided(True)
-        self.person_cone_visual.setLightOff()
-        self.person_cone_visual.setDepthTest(True)
-        self.person_cone_visual.setDepthWrite(False)
-        self.person_cone_visual.setBin("transparent", 0)
-
-        # Keep the detector's existing boundary rays visible over the fill.
-        lines = LineSegs()
-        lines.setColor(1.0, 0.75, 0.15, 1.0)
-        lines.setThickness(2.5)
-
-        for endpoint in endpoints:
-            lines.moveTo(0, 0, 0)
-            lines.drawTo(endpoint)
-
-        for row in range(self.ray_count):
-            first = row * self.ray_count
-            lines.moveTo(endpoints[first])
-            for column in range(1, self.ray_count):
-                lines.drawTo(endpoints[first + column])
-        for column in range(self.ray_count):
-            lines.moveTo(endpoints[column])
-            for row in range(1, self.ray_count):
-                lines.drawTo(endpoints[row * self.ray_count + column])
-
-        self.person_cone_outline = self.person_cone_root.attachNewNode(
-            lines.create()
-        )
-        self.person_cone_outline.setLightOff()
-        self.person_cone_outline.setDepthTest(True)
-        self.person_cone_outline.setDepthWrite(False)
-        self.person_cone_outline.setBin("transparent", 1)
-
-        origin = Point3(self.app.drone.node.getPos(self.app.render))
-        origin.z += getattr(self.app, "drone_bottom_offset", 0.0)
-        self.update_person_cone_pose(origin)
 
     def update_person_detector(self, dt):
         """Throttled person scan. Returns Detection if found this tick, else None."""

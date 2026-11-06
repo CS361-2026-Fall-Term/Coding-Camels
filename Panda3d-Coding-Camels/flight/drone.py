@@ -280,33 +280,3 @@ class Drone:
         if self._keys["down"] and not self._keys["up"]:
             return "Status: Descending"
         return "Status: Maintaining Altitude"
-
-
-class DroneLabel:
-    """A text label that floats next to a node and faces the camera."""
-
-    OFFSET = Vec3(0, 0, 2)
-
-    def __init__(self, parent, target, terrain_z_fn=None):
-        self.target = target
-        self.terrain_z_fn = terrain_z_fn   # callable(x, y) -> terrain world z, or None
-        self.node = TextNode("drone-label")
-        self.node.setText("")
-        self.node.setAlign(TextNode.ACenter)
-        self.node.setTextColor(1, 1, 1, 1)
-
-        self.np = parent.attach_new_node(self.node)
-        self.np.setScale(1)
-        self.np.setBillboardPointEye()
-        self.np.setLightOff()
-        self.np.setBin("fixed", 100)
-        self.np.setDepthTest(False)
-
-    def update(self):
-        self.np.set_pos(self.target.get_pos() + self.OFFSET)
-        p = self.target.get_pos()
-        if self.terrain_z_fn is not None:
-            clearance = p.z - self.terrain_z_fn(p.x, p.y)
-            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, +{clearance:.1f})")
-        else:
-            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, {p.z:.1f})")
