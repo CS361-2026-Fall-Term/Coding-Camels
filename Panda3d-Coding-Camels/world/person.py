@@ -30,7 +30,7 @@ class MissingPerson:
         self.z = terrain_get_z(x, y)
         self.node.setPos(x, y, self.z)
         self.node.setHpr(0, 90, 0)
-        self.node.setScale(5.0)
+        self.node.setScale(1.0)
 
         add_lidar_collision_box(self.node)
 

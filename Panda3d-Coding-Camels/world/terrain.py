@@ -7,7 +7,7 @@ from panda3d.core import (
 from world.ground_collision import GroundHeightIndex
 
 
-ELEVATION_OFFSET = 80.0
+ELEVATION_OFFSET = -400.0
 TERRAIN_SCALE = 5.0
 
 
@@ -38,13 +38,13 @@ class Terrain:
     # ------------------------------------------------------------------
 
     def _load_and_style(self, loader):
-        self.model = loader.loadModel("assets/rw.obj")
+        self.model = loader.loadModel("assets/1kmTerrain.obj")
         self.model.setTwoSided(True)
-        self.model.setTag("object_type", "terrain")
+        self.model.setTag("object_type", "Buildings.001")
 
-        terrain_node = self.model.find("**/terrain")
+        terrain_node = self.model.find("**/Buildings.001")
         if terrain_node.isEmpty():
-            raise RuntimeError("Could not find the terrain node in assets/rw.obj")
+            raise RuntimeError("Could not find the terrain node in assets/1kmTerrain.obj")
 
         mat = Material()
         mat.setAmbient(Vec4(0.12, 0.28, 0.10, 1))

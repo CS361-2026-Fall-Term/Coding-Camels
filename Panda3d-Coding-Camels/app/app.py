@@ -16,6 +16,7 @@ from app.config import (
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
 )
+from mission.probability_map import ProbabilityMap
 from app.events import EventBus, MissionStarted
 from flight.drone import Drone
 from mission.mission_log import MissionLog
@@ -50,6 +51,7 @@ class App(ShowBase):
         self._setup_obstacles()
         self._setup_ui()
         self._setup_initial_route()
+        self._setup_mission()
         self.taskMgr.add(self.update, "update")
 
         '''Testing event bus'''
@@ -154,7 +156,12 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     # Mission-facing state
     # ------------------------------------------------------------------
-
+    def _setup_mission(self):
+        """Initialize mission. Called once at startup."""
+        self.probability_map = ProbabilityMap(
+            terrain=self.world.terrain,
+            last_known_coords=(PERSON_X_POSITION, PERSON_Y_POSITION)
+        )    # TODO: wire up the grid once it's built
     def _sync_destination_from_queue(self):
         """Push the current destination and queue to the HUD."""
         global DESTINATION_POSITION
