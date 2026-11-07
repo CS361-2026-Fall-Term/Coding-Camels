@@ -6,7 +6,6 @@ import math
 class Drone:
 
     # General parameters
-    SCALE = 1.0
     ALTITUDE_SPEED = 12.0
     MOVE_SPEED = 12.0
     YAW_SPEED = 90.0
@@ -14,9 +13,10 @@ class Drone:
     HEADING_BAR_LENGTH = 8.0
     HEADING_BAR_RADIUS = 0.15  # how far forward of the model's origin the bar starts
 
-    def __init__(self, parent, STARTING_POSITION, ):
+    def __init__(self, parent, STARTING_POSITION, scale):
         self.node = base.loader.load_model("assets/sphere.obj")
         self.node.reparent_to(parent)
+        self.SCALE = scale
         self.node.set_scale(self.SCALE)
         self.node.set_color(1.0, 0.0, 0.0, 1.0)
         # Physical bounds exclude the decorative heading arrow.
@@ -280,33 +280,3 @@ class Drone:
         if self._keys["down"] and not self._keys["up"]:
             return "Status: Descending"
         return "Status: Maintaining Altitude"
-
-
-class DroneLabel:
-    """A text label that floats next to a node and faces the camera."""
-
-    OFFSET = Vec3(0, 0, 2)
-
-    def __init__(self, parent, target, terrain_z_fn=None):
-        self.target = target
-        self.terrain_z_fn = terrain_z_fn   # callable(x, y) -> terrain world z, or None
-        self.node = TextNode("drone-label")
-        self.node.setText("")
-        self.node.setAlign(TextNode.ACenter)
-        self.node.setTextColor(1, 1, 1, 1)
-
-        self.np = parent.attach_new_node(self.node)
-        self.np.setScale(1)
-        self.np.setBillboardPointEye()
-        self.np.setLightOff()
-        self.np.setBin("fixed", 100)
-        self.np.setDepthTest(False)
-
-    def update(self):
-        self.np.set_pos(self.target.get_pos() + self.OFFSET)
-        p = self.target.get_pos()
-        if self.terrain_z_fn is not None:
-            clearance = p.z - self.terrain_z_fn(p.x, p.y)
-            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, +{clearance:.1f})")
-        else:
-            self.node.setText(f"({p.x:.1f}, {p.y:.1f}, {p.z:.1f})")

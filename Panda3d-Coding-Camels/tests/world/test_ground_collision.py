@@ -1,6 +1,6 @@
 import unittest
 
-from ground_collision import GroundHeightIndex
+from world.ground_collision import GroundHeightIndex
 
 
 class GroundHeightIndexTests(unittest.TestCase):

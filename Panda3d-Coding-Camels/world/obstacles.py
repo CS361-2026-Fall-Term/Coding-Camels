@@ -1,6 +1,6 @@
 import random
-from lidar import add_lidar_collision_box
-from obstacle_collision import safe_fraction
+from world.collision_masks import add_lidar_collision_box
+from world.obstacle_collision import safe_fraction
 import math
 
 
