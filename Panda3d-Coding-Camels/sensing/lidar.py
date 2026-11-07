@@ -1,9 +1,9 @@
+from __future__ import annotations
 from panda3d.core import (
     Point3, Vec3, NodePath, BitMask32,
     CollisionBox, CollisionNode, CollisionSegment,
     CollisionTraverser, CollisionHandlerQueue,
 )
-from __future__ import annotations
 from dataclasses import dataclass, field
 from world.collision_masks import (
     LIDAR_COLLISION_MASK,
