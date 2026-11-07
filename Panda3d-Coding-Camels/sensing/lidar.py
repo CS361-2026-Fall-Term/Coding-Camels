@@ -3,6 +3,7 @@ from panda3d.core import (
     CollisionBox, CollisionNode, CollisionSegment,
     CollisionTraverser, CollisionHandlerQueue,
 )
+from __future__ import annotations
 from dataclasses import dataclass, field
 from world.collision_masks import (
     LIDAR_COLLISION_MASK,
