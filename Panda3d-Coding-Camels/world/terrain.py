@@ -7,8 +7,8 @@ from panda3d.core import (
 from world.ground_collision import GroundHeightIndex
 
 
-ELEVATION_OFFSET = -400.0
-TERRAIN_SCALE = 5.0
+ELEVATION_OFFSET = 0.0
+TERRAIN_SCALE = 1.0
 
 
 class Terrain:
@@ -33,39 +33,6 @@ class Terrain:
         self._cached_xy = None
         self._cached_height = None
 
-    # ------------------------------------------------------------------
-    # SETUP
-    # ------------------------------------------------------------------
-
-    def _load_and_style(self, loader):
-        self.model = loader.loadModel("assets/1kmTerrain.obj")
-        self.model.setTwoSided(True)
-        self.model.setTag("object_type", "Buildings.001")
-
-        terrain_node = self.model.find("**/Buildings.001")
-        if terrain_node.isEmpty():
-            raise RuntimeError("Could not find the terrain node in assets/1kmTerrain.obj")
-
-        mat = Material()
-        mat.setAmbient(Vec4(0.12, 0.28, 0.10, 1))
-        mat.setDiffuse(Vec4(0.12, 0.28, 0.10, 1))
-        mat.setSpecular(Vec4(0, 0, 0, 1))
-        mat.setShininess(0)
-        terrain_node.setMaterial(mat, 1)
-
-        self.model.reparentTo(self.render)
-        self.model.setPos(0, 0, -1 * ELEVATION_OFFSET)
-        self.model.setHpr(0, 90, 0)
-        self.model.setScale(TERRAIN_SCALE)
-
-        self.node = terrain_node
-        self.ground_index = GroundHeightIndex.from_model(terrain_node, self.render)
-
-        # Cache world-space bounds once — the model never moves.
-        lo, hi = self.model.getTightBounds(self.render)
-        self._bounds_min = lo
-        self._bounds_max = hi
-
     def _setup_ray(self):
         self.node.set_collide_mask(CollisionNode.get_default_collide_mask())
         self._traverser = CollisionTraverser()
@@ -78,18 +45,85 @@ class Terrain:
         self._traverser.add_collider(ray_np, self._queue)
 
     # ------------------------------------------------------------------
+    # SETUP
+    # ------------------------------------------------------------------
+
+    def _load_and_style(self, loader):
+        self.model = loader.loadModel("assets/1kmTerrain.obj")
+        self.model.setTwoSided(True)
+
+        # Find individual sub-nodes for Terrain, Roads, and Buildings
+        self.terrain_node = self.model.find("**/Terrain.003")
+        self.roads_node = self.model.find("**/Roads.003")
+        self.buildings_node = self.model.find("**/Buildings.003")
+
+        # Enable collision masks on sub-nodes first
+        if not self.terrain_node.isEmpty():
+            self.terrain_node.set_collide_mask(CollisionNode.get_default_collide_mask())
+            mat = Material()
+            mat.setAmbient(Vec4(0.12, 0.28, 0.10, 1))
+            mat.setDiffuse(Vec4(0.12, 0.28, 0.10, 1))
+            mat.setSpecular(Vec4(0, 0, 0, 1))
+            mat.setShininess(0)
+            self.terrain_node.setMaterial(mat, 1)
+
+        if not self.roads_node.isEmpty():
+            self.roads_node.set_collide_mask(CollisionNode.get_default_collide_mask())
+        if not self.buildings_node.isEmpty():
+            self.buildings_node.set_collide_mask(CollisionNode.get_default_collide_mask())
+
+        # Transform the model FIRST so parent transforms (rotation, position, scale) apply to sub-nodes
+        self.model.reparentTo(self.render)
+        self.model.setPos(0, 0, ELEVATION_OFFSET)
+        self.model.setHpr(0, 90, 0)
+        self.model.setScale(TERRAIN_SCALE)
+
+        # NOW build GroundHeightIndexes AFTER the model is fully transformed into world space
+        self.terrain_index = GroundHeightIndex.from_model(self.terrain_node, self.render) if not self.terrain_node.isEmpty() else None
+        self.roads_index = GroundHeightIndex.from_model(self.roads_node, self.render) if not self.roads_node.isEmpty() else None
+        self.buildings_index = GroundHeightIndex.from_model(self.buildings_node, self.render) if not self.buildings_node.isEmpty() else None
+
+        self.node = self.terrain_node if not self.terrain_node.isEmpty() else self.model
+        self.ground_index = GroundHeightIndex.from_model(self.model, self.render)
+
+        lo, hi = self.model.getTightBounds(self.render)
+        self._bounds_min = lo
+        self._bounds_max = hi
+
+    def get_surface_info(self, x, y):
+        """Returns (z_height, surface_type) at (x, y) using pure spatial indexes (no raycast hanging)."""
+        margin = 0.1  # Tight margin so roads are only detected directly underneath
+        
+        # 1. Check Roads FIRST (since they are thin/sparse lines)
+        if self.roads_index and self.roads_index.max_height(x - margin, y - margin, x + margin, y + margin) is not None:
+            z = self.roads_index.max_height(x - margin, y - margin, x + margin, y + margin)
+            return z, "Roads"
+            
+        # 2. Check Buildings SECOND
+        if self.buildings_index and self.buildings_index.max_height(x - margin, y - margin, x + margin, y + margin) is not None:
+            z = self.buildings_index.max_height(x - margin, y - margin, x + margin, y + margin)
+            return z, "Buildings"
+            
+        # 3. Default to Terrain height via GroundHeightIndex
+        if self.terrain_index:
+            z = self.terrain_index.max_height(x - margin, y - margin, x + margin, y + margin)
+            if z is not None:
+                return z, "Terrain"
+                
+        # Fallback to general ground index if terrain_index margin misses
+        z_general = self.ground_index.max_height(x - 0.5, y - 0.5, x + 0.5, y + 0.5)
+        if z_general is not None:
+            return z_general, "Terrain"
+                
+        return 0.0, "Terrain"
+        # ------------------------------------------------------------------
     # Z QUERY
     # ------------------------------------------------------------------
 
     def get_z(self, x, y):
         """World-space z of the terrain at (x, y). Returns 0.0 if the ray misses."""
-        self._ray_solid.set_origin(Point3(x, y, 1000.0))
-        self._ray_solid.set_direction(Vec3(0, 0, -1))
-        self._traverser.traverse(self.render)
-        if self._queue.get_num_entries() > 0:
-            self._queue.sort_entries()
-            return self._queue.get_entry(0).get_surface_point(self.render).get_z()
-        return 0.0
+        z, _ = self.get_surface_info(x, y)
+        return z
 
     def snapped_waypoint(self, x, y, clearance):
         """Return (x, y, terrain_z + clearance)."""

@@ -32,73 +32,60 @@ class ProbabilityMap:
         cell_width = (max_x - min_x) / width
         cell_height_span = (max_y - min_y) / length
 
-        # 1. Collect heights across all cells to normalize terrain values between 0.1 and 1.0
+                # 1. Collect heights and surface types across all cells
         raw_heights = []
-        cell_heights_map = {}
+        cell_data_map = {}
         for y in range(length):
             for x in range(width):
                 world_x = min_x + (x + 0.5) * cell_width
                 world_y = min_y + (y + 0.5) * cell_height_span
-                cell_z = terrain.get_z(world_x, world_y) if terrain else 0.0
-                cell_heights_map[(x, y)] = cell_z
+                
+                if terrain and hasattr(terrain, 'get_surface_info'):
+                    cell_z, surface_type = terrain.get_surface_info(world_x, world_y)
+                else:
+                    cell_z = terrain.get_z(world_x, world_y) if terrain else 0.0
+                    surface_type = "Terrain"
+                    
+                cell_data_map[(x, y)] = (cell_z, surface_type)
                 raw_heights.append(cell_z)
 
         min_z = min(raw_heights) if raw_heights else 0.0
         max_z = max(raw_heights) if raw_heights else 1.0
         z_range = max(1.0, max_z - min_z)
 
-        # Build normalized terrain grid (Lowest points = 1.0, Highest peaks = 0.1)
+        # Build normalized terrain grid and apply explicit surface bonuses
         terrain_grid = [[1.0 for x in range(width)] for y in range(length)]
         for y in range(length):
             for x in range(width):
-                cell_z = cell_heights_map[(x, y)]
+                world_x = min_x + (x + 0.5) * cell_width
+                world_y = min_y + (y + 0.5) * cell_height_span
+                
+                # Get exact height and surface type from terrain
+                if terrain and hasattr(terrain, 'get_surface_info'):
+                    cell_z, surface_type = terrain.get_surface_info(world_x, world_y)
+                else:
+                    cell_z, surface_type = (terrain.get_z(world_x, world_y) if terrain else 0.0), "Terrain"
+
                 normalized_height = (cell_z - min_z) / z_range
                 base_score = max(0.1, 1.0 - (normalized_height * 0.9))
-                terrain_grid[y][x] = base_score
+
+                # Explicit bonuses based on exact OBJ node tags (roads/buildings)
+                if "Roads" in surface_type:
+                    base_score *= 1.5   # 50% explicit boost for roads
+                elif "Buildings" in surface_type:
+                    base_score *= 1.3   # 30% explicit boost for buildings
+
+                terrain_grid[y][x] = min(2.0, base_score)
 
         self.terrain_grid = terrain_grid
 
-        # 2. Defaults for person data and LKP
-        if person_data is None:
-            person_data = {'age': 20, 'mobility': 0.8}
-        if last_known_coords is None:
-            last_known_coords = (0.0, 0.0, 0.0)
+        # 2. Pure terrain-only grid (no person data / LKP distance decay)
+        self.grid = [[max(0.1, terrain_grid[y][x]) for x in range(width)] for y in range(length)]
 
-        # Map LKP world coordinates to 10x10 grid indices using actual terrain bounds
-        lkp_x, lkp_y = last_known_coords[0], last_known_coords[1]
-        
-        norm_x = (lkp_x - min_x) / (max_x - min_x)
-        norm_y = (lkp_y - min_y) / (max_y - min_y)
-        
-        target_cell_x = int(norm_x * width)
-        target_cell_y = int((1.0 - norm_y) * length)
-        
-        target_cell_x = max(0, min(width - 1, target_cell_x))
-        target_cell_y = max(0, min(length - 1, target_cell_y))
-
-        age = person_data['age']
-        mobility_score = person_data['mobility']
-        max_radius = max(2.0, calculate_max_radius(age, mobility_score))
-
-        # 3. Combine Distance Decay (LKP) + Terrain Weight with a 0.1 minimum floor
-        person_grid = [[0.1 for x in range(width)] for y in range(length)]
-        for y in range(length):
-            for x in range(width):
-                distance = sqrt((x - target_cell_x)**2 + (y - target_cell_y)**2)
-                if distance <= max_radius:
-                    distance_weight = 1.0 - (distance / max_radius)
-                    terrain_weight = terrain_grid[y][x]
-                    # Blend them together, bounded by a minimum floor of 0.1
-                    person_grid[y][x] = max(0.1, distance_weight * terrain_weight)
-                else:
-                    person_grid[y][x] = 0.1
-
-        self.grid = person_grid
-
-        print(f"--- 10x10 Probability Grid (Combined LKP + Normalized Terrain) | LKP Cell: ({target_cell_x}, {target_cell_y}) ---")
+        print("--- 10x10 Probability Grid (Terrain + Tagged Roads/Buildings Boost) ---")
         for row in self.grid:
             print([round(val, 3) for val in row])
-        print("-------------------------------------------------------------------------------------------------------------")
+        print("---------------------------------------------------------")
 
     def probability_of(self, col, row) -> float:
         if 0 <= row < len(self.grid) and 0 <= col < len(self.grid[0]):
