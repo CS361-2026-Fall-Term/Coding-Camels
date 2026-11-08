@@ -173,19 +173,20 @@ class App(ShowBase):
         self.accept("t", self._toggle_navigation)
         self.accept("escape", self.userExit)
         self.hud = HUD(
-            base=self,
-            drone=self.drone,
-            get_terrain_z=self.world.terrain.get_z,
-            terrain_clearance=DEFAULT_DRONE_AGL,
-            drone_bottom_offset=self.drone_bottom_offset,   # ← new
-        )
+                base=self,
+                drone=self.drone,
+                get_terrain_z=self.world.terrain.get_z,
+                terrain_clearance=DEFAULT_DRONE_AGL,
+                drone_bottom_offset=self.drone_bottom_offset,   # ← new
+                )
         self.hud.set_drone_agl(self._drone_agl)          # ← initialize display
         self.waypoint_entry = WaypointEntry(
-            base=self,
-            task_mgr=self.taskMgr,
-            on_submit=self._on_waypoint_submitted,
-            on_agl_change=self.set_drone_agl,             # ← new
-        )
+                base=self,
+                task_mgr=self.taskMgr,
+                on_submit=self._on_waypoint_submitted,
+                on_agl_change=self.set_drone_agl,
+                on_error=self._report_operator_error,   # ← new
+                )
         self.waypoint_markers = WaypointMarkers(self.render, self.loader)
 
     def _setup_initial_route(self):
@@ -268,6 +269,11 @@ class App(ShowBase):
             f"Enqueued waypoint ({x:.0f}, {y:.0f}, +{self._drone_agl:.0f} AGL). "
             f"Queue length {len(self.drone.waypoints)}."
         )
+
+    def _report_operator_error(self, message):
+        """Route input errors to the operator HUD so they're visible
+        without a console."""
+        self.hud.log(f"Input error: {message}")
 
     # ------------------------------------------------------------------
     # Per frame
