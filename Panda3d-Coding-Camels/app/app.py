@@ -17,12 +17,12 @@ from app.config import (
     PERSON_Y_POSITION,
 )
 from app.events import EventBus, MissionStarted, PersonDetected
+from debug.controller import DebugController
 from flight.drone import Drone
 from mission.mission_log import MissionLog
 from sensing.camera_sensor import CameraSensor
 from sensing.lidar import LidarController
 from ui.hud import HUD
-from ui.lidar_corridor_visual import LidarCorridorVisual
 from ui.minimap import Minimap
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
@@ -48,6 +48,7 @@ class App(ShowBase):
         self._setup_camera()
         self._setup_sensing()
         self._setup_obstacles()
+        self._setup_debug()
         self._setup_ui()
         self._setup_initial_route()
         self.taskMgr.add(self.update, "update")
@@ -116,6 +117,17 @@ class App(ShowBase):
     def _setup_sensing(self):
         self.lidar = LidarController(self, self.drone.get_speed())
         self.camera_sensor = CameraSensor(self)
+
+    def _setup_debug(self):
+        self.debug = DebugController(self.render)
+        for obstacle in self.world.obstacles.obstacles:
+            self.debug.register_object(obstacle)
+        self.debug.register_object(self.world.person.node)
+        self.debug.attach_frustum(
+                rig_np=self.camera_sensor.detection_rig,
+                lens=self.camera_sensor.detection_lens,
+                )
+        self.accept("c", self.debug.toggle)
 
     def _setup_obstacles(self):
         self.world.spawn_obstacles(self, self.drone)
@@ -190,7 +202,8 @@ class App(ShowBase):
 
         previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
-        scan = self.camera_sensor.scan(self.world, dt)          # ← new: camera scan
+        scan = self.camera_sensor.scan(self.world, dt)
+        self.debug.on_scan(scan)
 
         # Emit PersonDetected once per unique person (matching HUD dedup)
         for det in scan.detections:
@@ -200,7 +213,7 @@ class App(ShowBase):
             if key in self._persons_detected:
                 continue
             self._persons_detected.add(key)
-            self.events.emit(PersonDetected(                    # ← new: bus emission
+            self.events.emit(PersonDetected(
                 position=det.position,
                 distance=det.distance,
                 confidence=1.0,   # placeholder until DetectabilityModel exists
@@ -232,5 +245,5 @@ class App(ShowBase):
             if not self.drone.has_waypoints():
                 self.drone_is_done = True
 
-        self.hud.tick(dt, scan.detections)                      # ← changed from lidar.last_detections
+        self.hud.tick(dt, scan.detections) 
         return task.cont

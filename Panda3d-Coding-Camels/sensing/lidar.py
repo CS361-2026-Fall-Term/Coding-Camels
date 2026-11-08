@@ -98,13 +98,6 @@ class LidarController:
         self.collision_segment_np = self.app.render.attachNewNode(self.collision_node)
         self.collision_traverser.addCollider(self.collision_segment_np, self.collision_queue)
 
-        # LIDAR visualization
-        # The visual is constructed and injected by the composition root (main.py).
-        # Sensing has no visual of its own — it produces Detection data. This field
-        # is populated by main.py so update_visual/update_heading_visual can call it
-        # when present, and safely no-op when the sim runs headless.
-        self.lidar_visual = None
-
     @property
     def avoidance_active(self):
         """Backward-compat property for main.py; delegates to the planner."""
@@ -121,22 +114,6 @@ class LidarController:
     @property
     def route_index(self):
         return self.navigation.route_index
-
-    def update_visual(self, pos, direction, obstacle_detected):
-        if self.lidar_visual is None:
-            return
-        self.lidar_visual.update(pos, direction, obstacle_detected)
-        self.lidar_visual.visual_elapsed = 0.0
-
-    def update_heading_visual(self, dt, obstacle_detected=False, target=None):
-        if self.lidar_visual is None:
-            return
-        drone_pos = Point3(self.app.drone.node.getPos(self.app.render))
-        drone_forward = self.app.drone.get_forward_direction()
-        self.lidar_visual.update_from_drone(
-            dt, drone_pos, drone_forward, obstacle_detected, target
-        )
-
 
     # ------------------------------------------------------------------
     # OBJECT BOUNDS AND GEOMETRY
@@ -344,7 +321,6 @@ class LidarController:
 
         # The visual corridor follows yaw; collision segments follow movement.
         facing_direction = self.app.drone.get_forward_direction()
-        self.update_visual(drone_pos, Vec3(facing_direction), len(obstacle_detections) > 0)
         return obstacle_detections
 
     def update(self, dt, destination):

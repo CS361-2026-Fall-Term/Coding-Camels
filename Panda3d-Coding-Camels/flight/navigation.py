@@ -115,7 +115,6 @@ class NavigationController:
                 self.obstacle_info = []
                 self.manual_movement_blocked = False
                 self.scan_elapsed = self.scan_interval
-                self.sensing.update_heading_visual(dt, False)
                 return
 
             self.scan_elapsed += dt
@@ -133,13 +132,9 @@ class NavigationController:
                         self.manual_movement_blocked = True
                         break
             else:
-                self.sensing.update_heading_visual(
-                    dt, self.manual_movement_blocked
-                )
-
-            if not self.manual_movement_blocked:
-                drone.apply_movement(movement)
-            return
+                if not self.manual_movement_blocked:
+                    drone.apply_movement(movement)
+                return
 
         # ----------------------------------------------------------
         # DESTINATION BLOCKED
@@ -149,9 +144,6 @@ class NavigationController:
             and not self.route_active
         ):
             self.obstacle_info = []
-            self.sensing.update_heading_visual(
-                dt, True, self.planner.trip_destination
-            )
             return
 
         # ----------------------------------------------------------
@@ -187,10 +179,8 @@ class NavigationController:
                         )
                         if self.planner.avoidance_active:
                             self.planner.update_avoidance(dt)
-                        self.sensing.update_heading_visual(dt, True)
                         return
             self.planner.update_avoidance(dt)
-            self.sensing.update_heading_visual(dt, False)
             return
 
         # ----------------------------------------------------------
@@ -201,14 +191,12 @@ class NavigationController:
                 self.route_active = False
                 self.app.drone_is_done = True
                 self.obstacle_info = []
-                self.sensing.update_heading_visual(dt, False)
                 return
             upcoming_waypoints = self.route[self.route_index:]
             target = Point3(upcoming_waypoints[0])
         else:
             if destination is None:
                 self.obstacle_info = []
-                self.sensing.update_heading_visual(dt, False)
                 return
             target = Point3(destination[0], destination[1], destination[2])
             if self.planner.trip_destination is None or (
@@ -223,13 +211,11 @@ class NavigationController:
         if not is_facing_target:
             self.obstacle_info = []
             self.scan_elapsed = self.scan_interval
-            self.sensing.update_heading_visual(dt, False, target)
             return
 
         movement = drone.get_movement_delta(dt, target, self.speed)
         if movement.length() < 0.000001:
             self.obstacle_info = []
-            self.sensing.update_heading_visual(dt, False, target)
             return
 
         # ----------------------------------------------------------
@@ -245,7 +231,6 @@ class NavigationController:
                 if (target - new_pos).length() < 0.1:
                     drone.node.setPos(target)
                     self.route_index += 1
-            self.sensing.update_heading_visual(dt, False, target)
             return
 
         self.scan_elapsed = 0.0
@@ -257,9 +242,6 @@ class NavigationController:
         facing_direction = Vec3(target) - drone_pos
         if facing_direction.length() == 0:
             facing_direction = drone.get_forward_direction()
-        self.sensing.update_visual(
-            drone_pos, Vec3(facing_direction), len(obstacle_detections) > 0
-        )
 
         avoidance_goal = (
             self.planner.trip_destination
