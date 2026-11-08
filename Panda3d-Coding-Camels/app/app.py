@@ -133,6 +133,10 @@ class App(ShowBase):
             debug=self.debug,               # ← new
         )
 
+    def _toggle_debug(self):
+        self.debug.toggle()
+        self.hud.set_debug_enabled(self.debug.enabled)
+
     def _setup_debug(self):
         self.debug = DebugController(self.render)
         for obstacle in self.world.obstacles.obstacles:
@@ -143,7 +147,7 @@ class App(ShowBase):
             lens=self.camera_sensor.detection_lens,
         )
         self.debug.register_corridor(self.render, self.lidar)    # ← render, not drone.node
-        self.accept("c", self.debug.toggle)
+        self.accept("c", self._toggle_debug)
 
     def _setup_obstacles(self):
         self.world.spawn_obstacles(self, self.drone)
@@ -177,24 +181,15 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     
     def _toggle_navigation(self):
-        """Pause or resume autonomous waypoint following.
-
-        Paused: no destination is passed to navigation, so the drone holds
-        position. Manual WASD still works (as an override). Waypoints don't
-        pop until the queue system is resumed.
-
-        Resumed: the current waypoint becomes the destination again, and
-        the drone flies toward it on the next frame.
-        """
         self.navigation_paused = not self.navigation_paused
+        self.camera_sensor.set_auto_aim(not self.navigation_paused)    # ← new
         if self.navigation_paused:
-            # If we're mid-avoidance, cancel it so the drone doesn't keep
-            # moving. The planner re-detects the obstacle on resume if needed.
             if self.lidar.planner.avoidance_active:
                 self.lidar.planner.cancel_avoidance_for_manual()
-            print("Waypoint following: PAUSED")
+            self.hud.log("Navigation paused — auto-aim off")
         else:
-            print("Waypoint following: RUNNING")
+            self.hud.log("Navigation resumed — auto-aim on")
+        self.hud.set_navigation_paused(self.navigation_paused)
 
     # ------------------------------------------------------------------
     # Mission-facing state
@@ -226,7 +221,6 @@ class App(ShowBase):
         self.waypoint_markers.refresh(self.drone.waypoints)
 
     def _on_waypoint_submitted(self, x, y, z):
-        """Handle a validated waypoint submission from WaypointEntry."""
         waypoint = self.world.terrain.snapped_waypoint(
             x, y, z if z > 0 else TERRAIN_CLEARANCE
         )
@@ -234,7 +228,10 @@ class App(ShowBase):
         self.drone_is_done = False
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
-        print(f"Enqueued waypoint: {[x, y, z]}. Queue length: {len(self.drone.waypoints)}")
+        self.hud.log(
+            f"Enqueued waypoint ({x:.0f}, {y:.0f}, {z:.0f}). "
+            f"Queue length {len(self.drone.waypoints)}."
+        )
 
     # ------------------------------------------------------------------
     # Per frame

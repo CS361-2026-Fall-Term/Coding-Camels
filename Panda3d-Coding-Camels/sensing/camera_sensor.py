@@ -61,6 +61,7 @@ class CameraSensor:
         self._aim_pitch = pitch
         self._default_pitch = pitch
         self._is_aiming = False
+        self._auto_aim_enabled = True
 
         self.detection_rig = app.render.attachNewNode("camera_sensor_rig")
         self.detection_rig.setPos(app.render, app.drone.position)
@@ -107,6 +108,10 @@ class CameraSensor:
     def set_aiming(self, aiming):
         """Called by the controller each frame based on arrow-key state."""
         self._is_aiming = aiming
+
+    def set_auto_aim(self, enabled):
+        """Enable/disable automatic drift-back to default when not actively aiming."""
+        self._auto_aim_enabled = enabled
 
     def adjust_aim(self, dyaw_deg, dpitch_deg):
         """Move aim by deltas. Called only while operator presses arrow keys."""
@@ -171,7 +176,7 @@ class CameraSensor:
         drone_h = drone.node.getH(self.app.render)
 
         # Return to default (drone heading, -45 pitch) when operator isn't aiming.
-        if not self._is_aiming:
+        if not self._is_aiming and self._auto_aim_enabled:
             yaw_target = drone_h
             pitch_target = self._default_pitch
 
