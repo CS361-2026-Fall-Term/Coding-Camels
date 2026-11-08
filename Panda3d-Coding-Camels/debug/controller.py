@@ -22,10 +22,14 @@ class DebugController:
             visual.set_visible(True)
 
     def attach_frustum(self, rig_np, lens):
-        """Attach the orange frustum wireframe to a detection rig + lens."""
-        self._frustum_visual = FrustumVisual(rig_np, lens)
-        if self.enabled:
-            self._frustum_visual.set_visible(True)
+        self._frustum_visual = FrustumVisual(
+            rig_np, lens, range_cap=lens.getFar()
+        )
+
+    def rebuild_frustum(self):
+        """Rebuild the frustum wireframe from the lens's current FOV."""
+        if self._frustum_visual is not None:
+            self._frustum_visual.rebuild()
 
     def on_scan(self, scan_result):
         """Feed the latest camera scan — updates ray visuals."""

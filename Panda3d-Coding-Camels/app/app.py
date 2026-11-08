@@ -10,6 +10,7 @@ loadPrcFileData("", "model-cache-textures #f")
 
 from app.config import (
     CAMERA_OFFSET,
+    FIRST_PERSON_FAR,
     STARTING_POSITION,
     DRONE_SCALE,
     TERRAIN_CLEARANCE,
@@ -48,13 +49,12 @@ class App(ShowBase):
         self._setup_drone()
         self._setup_camera()
         self._setup_sensing()
-        self._setup_camera_controller()
-        self._setup_obstacles()
-        self._setup_debug()
+        self._setup_obstacles()            # spawns world.obstacles
+        self._setup_debug()                # ← after obstacles, so world.obstacles exists
+        self._setup_camera_controller()    # ← after debug, so self.debug exists
         self._setup_ui()
         self._setup_initial_route()
         self.taskMgr.add(self.update, "update")
-
         '''Testing event bus'''
         self.events.emit(MissionStarted(scenario_name="search_mission"))
 
@@ -114,15 +114,15 @@ class App(ShowBase):
 
     def _setup_sensing(self):
         self.lidar = LidarController(self, self.drone.get_speed())
-        self.camera_sensor = CameraSensor(self)
+        self.camera_sensor = CameraSensor(self, far=FIRST_PERSON_FAR)
 
     def _setup_camera_controller(self):
         self.camera_controller = CameraController(
             base=self,
             drone=self.drone,
-            detection_rig=self.camera_sensor.detection_rig,
-            detection_lens=self.camera_sensor.detection_lens,
+            camera_sensor=self.camera_sensor,
             chase_offset=CAMERA_OFFSET,
+            debug=self.debug,               # ← new
         )
 
     def _setup_debug(self):
@@ -209,6 +209,9 @@ class App(ShowBase):
 
         previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
+
+        self.camera_controller.update(dt)
+
         scan = self.camera_sensor.scan(self.world, dt)
         self.debug.on_scan(scan)
 
@@ -252,6 +255,5 @@ class App(ShowBase):
             if not self.drone.has_waypoints():
                 self.drone_is_done = True
 
-        self.camera_controller.update()
         self.hud.tick(dt, scan.detections)
         return task.cont

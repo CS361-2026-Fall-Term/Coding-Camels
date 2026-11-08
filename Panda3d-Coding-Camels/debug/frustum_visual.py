@@ -68,6 +68,16 @@ class FrustumVisual:
         self.np.setBin("fixed", 101)
         self.np.hide()
 
+    def rebuild(self):
+        """Tear down and re-create geometry from the current lens."""
+        was_visible = self.np is not None and not self.np.isHidden()
+        if self.np is not None:
+            self.np.removeNode()
+            self.np = None
+        self._build()
+        if was_visible:
+            self.np.show()
+
     def set_visible(self, visible):
         if self.np is None:
             return
