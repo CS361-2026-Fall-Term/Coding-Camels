@@ -23,7 +23,6 @@ Key files:
   hud.py                  — All on-screen text + DroneLabel.
   minimap.py              — Second window + camera.
   lidar_corridor_visual.py — LIDAR corridor wireframe box.
-  person_cone_visual.py   — Person detection cone fill + outline.
   waypoint_markers.py     — Marker spheres for queued waypoints.
   waypoint_entry.py       — Coordinate input widget.
 

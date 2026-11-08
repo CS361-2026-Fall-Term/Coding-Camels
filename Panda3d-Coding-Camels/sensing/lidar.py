@@ -1,14 +1,11 @@
 from __future__ import annotations
 from panda3d.core import (
     Point3, Vec3, NodePath, BitMask32,
-    CollisionBox, CollisionNode, CollisionSegment,
+    CollisionNode, CollisionSegment,
     CollisionTraverser, CollisionHandlerQueue,
 )
 from dataclasses import dataclass, field
-from world.collision_masks import (
-    LIDAR_COLLISION_MASK,
-    PERSON_DETECTOR_MASK,
-)
+from world.collision_masks import LIDAR_COLLISION_MASK
 from flight.avoidance import AvoidancePlanner
 from flight.movement import move_toward
 from flight.navigation import NavigationController
@@ -47,8 +44,6 @@ class LidarController:
 
         # LIDAR does not need to scan every rendered frame.
         self.scan_interval = 0.10
-        self.person_scan_interval = 0.10
-        self.person_scan_elapsed = self.person_scan_interval
 
         # Manual movement is stopped when an obstacle is this close.
         # This allows the user to keep rotating while translation is blocked.
@@ -86,13 +81,6 @@ class LidarController:
         self.navigation.sensing = self
         self.navigation.planner = self.planner
 
-        self.person_model = None
-        self.person_bounds = None
-        world = getattr(self.app, "world", None)
-        if world is not None and world.person is not None:
-            self.person_model = world.person.node
-            self.person_bounds = self.get_object_bounds(self.person_model)
-
         # Setup the collision segments used to sense objects in the scene.
         # All segments share one CollisionNode and one traverser pass.
         self.collision_traverser = CollisionTraverser("lidar_traverser")
@@ -112,51 +100,12 @@ class LidarController:
         self.collision_segment_np = self.app.render.attachNewNode(self.collision_node)
         self.collision_traverser.addCollider(self.collision_segment_np, self.collision_queue)
 
-        self.person_broadphase_traverser = CollisionTraverser(
-            "person_broadphase_traverser"
-        )
-        self.person_broadphase_queue = CollisionHandlerQueue()
-        self.person_broadphase_node = CollisionNode("person_cone_broadphase")
-        self.person_broadphase_node.setFromCollideMask(PERSON_DETECTOR_MASK)
-        self.person_broadphase_node.setIntoCollideMask(BitMask32.allOff())
-        self.person_broadphase_box = CollisionBox(
-            Point3(0, self.range / 2, 0),
-            self.range * math.tan(math.radians(20.0)),
-            self.range / 2,
-            self.range * math.tan(math.radians(20.0))
-        )
-        self.person_broadphase_node.addSolid(self.person_broadphase_box)
-        self.person_broadphase_np = self.app.render.attachNewNode(
-            self.person_broadphase_node
-        )
-        self.person_broadphase_traverser.addCollider(
-            self.person_broadphase_np,
-            self.person_broadphase_queue
-        )
-
-        self.person_los_traverser = CollisionTraverser("person_los_traverser")
-        self.person_los_queue = CollisionHandlerQueue()
-        self.person_los_node = CollisionNode("person_los_segment")
-        self.person_los_node.setFromCollideMask(LIDAR_COLLISION_MASK)
-        self.person_los_node.setIntoCollideMask(BitMask32.allOff())
-        self.person_los_segment = CollisionSegment(
-            Point3(0, 0, 0),
-            Point3(0, 0, 1)
-        )
-        self.person_los_node.addSolid(self.person_los_segment)
-        self.person_los_np = self.app.render.attachNewNode(self.person_los_node)
-        self.person_los_traverser.addCollider(
-            self.person_los_np,
-            self.person_los_queue
-        )
-
         # LIDAR visualization
         # The visual is constructed and injected by the composition root (main.py).
         # Sensing has no visual of its own — it produces Detection data. This field
         # is populated by main.py so update_visual/update_heading_visual can call it
         # when present, and safely no-op when the sim runs headless.
         self.lidar_visual = None
-        self.person_cone_visual = None
 
     @property
     def avoidance_active(self):
@@ -371,146 +320,6 @@ class LidarController:
     def get_distance(self, detection):
         return detection.distance
 
-    # ------------------------------------------------------------------
-    # PERSON DETECTION REPORTING
-    #
-    # NOTE: This section handles reporting of person detections.
-    # It is NOT the same as the person detection PBI. this is if the person is
-    # in the drone's path, not in the drone's cone based detection.
-    #
-    # For the person detection PBI, adjust this to match the logic used in that system.
-    # ------------------------------------------------------------------
-
-    def scan_for_person(self) -> Detection | None:
-        """
-        Use one cone proxy to find a candidate, then check line of sight.
-
-        Returns a Detection if the person is confirmed visible, else None.
-        """
-
-        drone = self.app.drone
-        origin = Point3(drone.node.getPos(self.app.render))
-        origin.z += getattr(self.app, "drone_bottom_offset", 0.0)
-        heading = math.radians(drone.node.getH(self.app.render))
-        forward = Vec3(-math.sin(heading), math.cos(heading), 0)
-        right = Vec3(forward.y, -forward.x, 0)
-        angle = math.radians(45.0)
-        direction = forward * math.cos(angle) + Vec3(0, 0, -math.sin(angle))
-        cone_up = forward * math.sin(angle) + Vec3(0, 0, math.cos(angle))
-        _, sensor_range = self.update_person_cone_pose(origin, direction)
-
-        self.person_broadphase_queue.clearEntries()
-        self.person_broadphase_traverser.traverse(self.app.render)
-        if self.person_broadphase_queue.getNumEntries() == 0:
-            return None
-
-        person = self.person_model
-        if person is None or self.person_bounds is None:
-            return None
-        person_min, person_max = self.person_bounds
-        person_center = (person_min + person_max) / 2
-        to_person = person_center - origin
-        distance = to_person.length()
-        person_radius = ((person_max - person_min) * 0.5).length()
-        if distance == 0 or distance > sensor_range + person_radius:
-            return None
-
-        angle_margin = math.degrees(
-            math.atan2(person_radius, max(distance, 0.001))
-        )
-        depth = to_person.dot(direction)
-        horizontal_angle = math.degrees(
-            math.atan2(abs(to_person.dot(right)), depth)
-        )
-        vertical_angle = math.degrees(
-            math.atan2(abs(to_person.dot(cone_up)), depth)
-        )
-        if (
-            depth <= 0
-            or horizontal_angle > 20.0 + angle_margin
-            or vertical_angle > 20.0 + angle_margin
-        ):
-            return None
-
-        self.person_los_segment.setPointA(origin)
-        self.person_los_segment.setPointB(person_center)
-        self.person_los_queue.clearEntries()
-        self.person_los_traverser.traverse(self.app.render)
-
-        first_hit = None
-        for i in range(self.person_los_queue.getNumEntries()):
-            entry = self.person_los_queue.getEntry(i)
-            if not entry.hasSurfacePoint():
-                continue
-            hit_position = entry.getSurfacePoint(self.app.render)
-            hit_distance = (hit_position - origin).length()
-            if first_hit is None or hit_distance < first_hit[0]:
-                hit_node = entry.getIntoNodePath()
-                first_hit = (
-                    hit_distance,
-                    hit_node.getNetTag("object_type"),
-                    hit_node
-                )
-
-        if first_hit is None:
-            return None
-        hit_distance, object_type, hit_node = first_hit
-        if object_type != "person" or not hit_node.hasPythonTag("lidar_object"):
-            return None
-
-        detected_person = hit_node.getPythonTag("lidar_object")
-        return Detection(
-            object=detected_person,
-            object_type="person",
-            position=Point3(detected_person.getPos(self.app.render)),
-            bounds=self.person_bounds,
-            distance=hit_distance,
-        )
-
-    def get_person_sensor_range(self, origin):
-        """Extend the rays enough to reach terrain when the drone is high."""
-        ground_height = getattr(self.app, "ground_height", None)
-        if ground_height is None:
-            return self.range
-        vertical_gap = max(0.0, origin.z - ground_height)
-        shallowest_angle = math.radians(45.0 - 20.0)
-        terrain_distance = vertical_gap / math.sin(shallowest_angle) + 5.0
-        return max(self.range, terrain_distance)
-
-    def update_person_cone_pose(self, origin, direction=None):
-        """Pose the broadphase proxy and (if present) the UI cone visual.
-
-        Returns (direction, sensor_range) for scan_for_person's range checks.
-        """
-        if direction is None:
-            heading = math.radians(self.app.drone.node.getH(self.app.render))
-            forward = Vec3(-math.sin(heading), math.cos(heading), 0)
-            direction = (
-                forward * math.cos(math.radians(45.0))
-                + Vec3(0, 0, -math.sin(math.radians(45.0)))
-            )
-        sensor_range = self.get_person_sensor_range(origin)
-        scale = sensor_range / self.range
-
-        # Broadphase proxy (sensing)
-        self.person_broadphase_np.setPos(self.app.render, origin)
-        self.person_broadphase_np.lookAt(self.app.render, origin + direction)
-        self.person_broadphase_np.setScale(scale)
-
-        # Visual (ui) — injected by main.py, optional
-        if self.person_cone_visual is not None:
-            self.person_cone_visual.set_pose(origin, direction, sensor_range)
-
-        return direction, sensor_range
-
-    def update_person_detector(self, dt):
-        """Throttled person scan. Returns Detection if found this tick, else None."""
-        self.person_scan_elapsed += dt
-        if self.person_scan_elapsed < self.person_scan_interval:
-            return None
-        self.person_scan_elapsed = 0.0
-        return self.scan_for_person()
-
     def get_obstacle_detections(self, detections):
         return get_obstacle_detections(detections)
 
@@ -541,9 +350,11 @@ class LidarController:
         return obstacle_detections
 
     def update(self, dt, destination):
-        """Run person detection, then delegate navigation to NavigationController."""
+        """Delegate navigation to NavigationController.
+
+        Person detection has moved to sensing/camera_sensor.py. The App
+        orchestrates the camera scan and pushes detections into the HUD;
+        this method now only handles navigation.
+        """
         self.last_detections = []
-        detection = self.update_person_detector(dt)
-        if detection is not None:
-            self.last_detections.append(detection)
         self.navigation.tick(dt, destination)

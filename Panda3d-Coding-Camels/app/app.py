@@ -23,7 +23,6 @@ from sensing.lidar import LidarController
 from ui.hud import HUD
 from ui.lidar_corridor_visual import LidarCorridorVisual
 from ui.minimap import Minimap
-from ui.person_cone_visual import PersonConeVisual
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
 from world.world import World
@@ -120,10 +119,6 @@ class App(ShowBase):
             width=self.lidar.width,
             height=self.lidar.height,
             scan_interval=self.lidar.scan_interval,
-        )
-        self.lidar.person_cone_visual = PersonConeVisual(
-            render=self.render,
-            base_range=self.lidar.range,
         )
 
     def _setup_obstacles(self):
