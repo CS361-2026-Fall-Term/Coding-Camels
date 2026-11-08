@@ -96,6 +96,7 @@ class App(ShowBase):
         self.drone = Drone(self.render, STARTING_POSITION, scale=DRONE_SCALE)
         # TODO: drone_is_done migrates to MissionController once that exists.
         self.drone_is_done = False
+        self.navigation_paused = False
 
         # Cache drone bounds for ground clamping.
         lower, upper = self.drone.node.getTightBounds(self.render)
@@ -152,6 +153,7 @@ class App(ShowBase):
 
     def _setup_ui(self):
         self.drone.bind_keys(self)
+        self.accept("t", self._toggle_navigation)
         self.hud = HUD(
             base=self,
             drone=self.drone,
@@ -168,6 +170,31 @@ class App(ShowBase):
     def _setup_initial_route(self):
         self._load_initial_route()
         self.droneCamera.lookAt(self.drone.node)
+
+
+    # ------------------------------------------------------------------
+    # Navigation state
+    # ------------------------------------------------------------------
+    
+    def _toggle_navigation(self):
+        """Pause or resume autonomous waypoint following.
+
+        Paused: no destination is passed to navigation, so the drone holds
+        position. Manual WASD still works (as an override). Waypoints don't
+        pop until the queue system is resumed.
+
+        Resumed: the current waypoint becomes the destination again, and
+        the drone flies toward it on the next frame.
+        """
+        self.navigation_paused = not self.navigation_paused
+        if self.navigation_paused:
+            # If we're mid-avoidance, cancel it so the drone doesn't keep
+            # moving. The planner re-detects the obstacle on resume if needed.
+            if self.lidar.planner.avoidance_active:
+                self.lidar.planner.cancel_avoidance_for_manual()
+            print("Waypoint following: PAUSED")
+        else:
+            print("Waypoint following: RUNNING")
 
     # ------------------------------------------------------------------
     # Mission-facing state
@@ -217,7 +244,9 @@ class App(ShowBase):
         dt = globalClock.getDt()
 
         previous_position = self.drone.node.getPos(self.render)
-        self.lidar.update(dt, DESTINATION_POSITION)
+
+        destination = None if self.navigation_paused else DESTINATION_POSITION
+        self.lidar.update(dt, destination)
         self.camera_controller.update(dt)
 
         # Corridor visual: position at drone, aim along last scan direction
@@ -254,21 +283,17 @@ class App(ShowBase):
         is_user_controlling = any(self.drone._keys.values())
 
         popped = False
-        if not is_user_controlling and not self.lidar.avoidance_active:
+        if (
+            not self.navigation_paused
+            and not is_user_controlling
+            and not self.lidar.avoidance_active
+        ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
                 popped = True
         if popped:
             self._sync_destination_from_queue()
             self.waypoint_markers.refresh(self.drone.waypoints)
-
-        if (
-            not self.lidar.route_active
-            and not self.lidar.avoidance_active
-            and not is_user_controlling
-        ):
-            if not self.drone.has_waypoints():
-                self.drone_is_done = True
 
         self.hud.tick(dt, scan.detections)
         return task.cont
