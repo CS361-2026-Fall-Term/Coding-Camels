@@ -86,10 +86,21 @@ class HUD:
             align=TextNode.ALeft,
             mayChange=True,
         )
+        self._agl_label = OnscreenText(  # ← new
+           text="",                     # populated by set_drone_agl
+           parent=self._instructions_frame,
+           pos=(0.03, -0.90),
+           scale=0.04,
+           fg=(0.8, 0.8, 1.0, 1.0),     # distinct color from status
+           shadow=(0, 0, 0, 0.8),
+           shadowOffset=(0.0015, 0.0015),
+           align=TextNode.ALeft,
+           mayChange=True,
+       )
         self._destination_label = OnscreenText(
             text="Destination: --",
             parent=self._instructions_frame,
-            pos=(0.03, -0.90),
+            pos=(0.03, -0.97),
             scale=0.04,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
@@ -100,7 +111,7 @@ class HUD:
         self._queue_label = OnscreenText(
             text="Queue: []",
             parent=self._instructions_frame,
-            pos=(0.03, -0.97),
+            pos=(0.03, -1.04),
             scale=0.04,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
@@ -172,6 +183,9 @@ class HUD:
 
     def set_debug_enabled(self, enabled):
         self._debug_enabled = enabled
+
+    def set_drone_agl(self, value):
+        self._agl_label.setText(f"Target AGL: {value:.1f}")
 
     def set_destination(self, wp):
         if wp is None:

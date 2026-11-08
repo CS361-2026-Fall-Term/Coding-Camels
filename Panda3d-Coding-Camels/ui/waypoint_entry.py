@@ -9,34 +9,51 @@ class WaypointEntry:
     panel style) and never overlaps the top-left instructions panel.
     """
 
-    def __init__(self, base, task_mgr, on_submit):
+    def __init__(self, base, task_mgr, on_submit, on_agl_change):
         self.task_mgr = task_mgr
         self.on_submit = on_submit
+        self.on_agl_change = on_agl_change
 
         self._frame = DirectFrame(
             frameColor=(0, 0, 0, 0.65),
-            frameSize=(-0.72, 0, 0, 0.14),
+            frameSize=(-0.72, 0, 0, 0.28),
             pos=(-0.02, 0, 0.02),
             parent=base.a2dBottomRight,
         )
 
+        # Row 1: waypoint entry (x, y)
         self.entry = DirectEntry(
-            scale=0.07,
-            initialText="0,0,0",
-            numLines=1,
-            width=8,
-            parent=self._frame,
-            command=self._submit,
+            scale=0.06, initialText="0,0", numLines=1, width=6,
+            parent=self._frame, command=self._submit,
         )
-        self.entry.setPos(-0.68, 0, 0.07)
-
+        self.entry.setPos(-0.68, 0, 0.19)
         self.button = DirectButton(
-            text=("Confirm",),
-            scale=0.05,
-            parent=self._frame,
-            pos=(-0.12, 0, 0.05),
+            text=("Confirm",), scale=0.05,
+            parent=self._frame, pos=(-0.12, 0, 0.18),
             command=self._submit,
         )
+
+        # Row 2: AGL entry
+        self.agl_entry = DirectEntry(
+            scale=0.06, initialText="30", numLines=1, width=4,
+            parent=self._frame, command=self._submit_agl,
+        )
+        self.agl_entry.setPos(-0.68, 0, 0.07)
+        self.agl_button = DirectButton(
+            text=("Set AGL",), scale=0.05,
+            parent=self._frame, pos=(-0.12, 0, 0.06),
+            command=self._submit_agl,
+        )
+
+    def _submit_agl(self, text=None):
+        if text is None:
+            text = self.agl_entry.get()
+        self.agl_entry["focus"] = 0
+        try:
+            value = float(text.strip())
+            self.on_agl_change(value)
+        except ValueError as e:
+            print(f"Invalid AGL: {e}")
 
     def _submit(self, text=None):
         entered_with_keyboard = text is not None
@@ -52,11 +69,11 @@ class WaypointEntry:
             )
         try:
             coords = [float(x.strip()) for x in text.split(",")]
-            if len(coords) != 3:
-                print("Please enter exactly three coordinates.")
+            if len(coords) != 2:
+                print("Enter 'x,y' (two coordinates).")
                 return
-            x, y, z = coords
-            self.on_submit(x, y, z)
+            x, y = coords
+            self.on_submit(x, y)
         except ValueError as e:
             print(f"Invalid input: {e}")
 
