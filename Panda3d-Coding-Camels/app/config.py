@@ -18,6 +18,8 @@ DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 # lower clamp. Operator can adjust at runtime via the UI.
 DEFAULT_DRONE_AGL = 30.0
 
+WAYPOINT_REACHED_RADIUS = 2.0
+
 # Legacy: waypoint snapping constant. Deprecated in favor of
 # DEFAULT_DRONE_AGL. Kept temporarily until the refactor completes.
 TERRAIN_CLEARANCE = 100.0

@@ -18,6 +18,7 @@ from app.config import (
     DRONE_ALTITUDE_SPEED,
     DRONE_MOVE_SPEED,
     DRONE_YAW_SPEED,
+    WAYPOINT_REACHED_RADIUS,
     DEFAULT_DRONE_AGL,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
@@ -105,6 +106,7 @@ class App(ShowBase):
                 yaw_speed=DRONE_YAW_SPEED,
                 )
         # TODO: drone_is_done migrates to MissionController once that exists.
+        self.drone.WAYPOINT_THRESHOLD = WAYPOINT_REACHED_RADIUS
         self.drone_is_done = False
         self.navigation_paused = False
         self._drone_agl = DEFAULT_DRONE_AGL
