@@ -40,8 +40,6 @@ class LidarController:
 
         self.height_offsets = (-self.height / 2, 0, self.height / 2)
 
-        self.last_detections: list[Detection] = []
-
         # LIDAR does not need to scan every rendered frame.
         self.scan_interval = 0.10
 
@@ -352,9 +350,7 @@ class LidarController:
     def update(self, dt, destination):
         """Delegate navigation to NavigationController.
 
-        Person detection has moved to sensing/camera_sensor.py. The App
-        orchestrates the camera scan and pushes detections into the HUD;
-        this method now only handles navigation.
+        Person detection has moved to sensing/camera_sensor.py. This method
+        is now purely the navigation entry point.
         """
-        self.last_detections = []
         self.navigation.tick(dt, destination)
