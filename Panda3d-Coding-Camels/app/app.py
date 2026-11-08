@@ -160,8 +160,15 @@ class App(ShowBase):
         """Initialize mission. Called once at startup."""
         self.probability_map = ProbabilityMap(
             terrain=self.world.terrain,
-            last_known_coords=(PERSON_X_POSITION, PERSON_Y_POSITION)
-        )    # TODO: wire up the grid once it's built
+            last_known_coords=(0.0, 0.0)
+        )
+        # Place person based on the probability grid
+        person_x, person_y = self.probability_map.sample_person_position()
+        if hasattr(self.world, 'person') and self.world.person:
+            # Reposition person node on terrain
+            z = self.world.terrain.get_z(person_x, person_y)
+            self.world.person.node.setPos(person_x, person_y, z)
+        print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
     def _sync_destination_from_queue(self):
         """Push the current destination and queue to the HUD."""
         global DESTINATION_POSITION

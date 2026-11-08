@@ -8,7 +8,7 @@ from world.ground_collision import GroundHeightIndex
 
 
 ELEVATION_OFFSET = 0.0
-TERRAIN_SCALE = 1.0
+from app.config import TERRAIN_SCALE as CONFIG_TERRAIN_SCALE
 
 
 class Terrain:
@@ -76,7 +76,7 @@ class Terrain:
         self.model.reparentTo(self.render)
         self.model.setPos(0, 0, ELEVATION_OFFSET)
         self.model.setHpr(0, 90, 0)
-        self.model.setScale(TERRAIN_SCALE)
+        self.model.setScale(CONFIG_TERRAIN_SCALE)
 
         # NOW build GroundHeightIndexes AFTER the model is fully transformed into world space
         self.terrain_index = GroundHeightIndex.from_model(self.terrain_node, self.render) if not self.terrain_node.isEmpty() else None

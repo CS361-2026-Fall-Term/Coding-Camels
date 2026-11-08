@@ -21,9 +21,14 @@ TERRAIN_CLEARANCE = 30.0
 
 
 # ----------------------------------------------------------------------
+# Terrain
+# ----------------------------------------------------------------------
+TERRAIN_SCALE = 5.0  # Scale factor applied to the terrain model
+TERRAIN_WIDTH = TERRAIN_SCALE * 62.5  # World units (meters) of the terrain model's width
+# ----------------------------------------------------------------------
 # Missing person
 # ----------------------------------------------------------------------
 # Randomized at import time. Change to fixed coordinates for repeatable
 # test runs (e.g. PERSON_X_POSITION = 50).
-PERSON_X_POSITION = random.randint(-200, 200)
-PERSON_Y_POSITION = random.randint(-200, 200)
+PERSON_X_POSITION = 0.0
+PERSON_Y_POSITION = 0.0

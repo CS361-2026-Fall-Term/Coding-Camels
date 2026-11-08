@@ -1,4 +1,6 @@
 from math import sqrt
+import numpy as np
+from app.config import TERRAIN_SCALE, TERRAIN_WIDTH
 
 
 def calculate_max_radius(age, mobility_score):
@@ -21,71 +23,170 @@ class ProbabilityMap:
 
     def __init__(self, terrain=None, person_data=None, last_known_coords=None):
         width, length = 10, 10  # 10x10 grid
-        terrain_size = 125.0    # 125 meters total width/length
-        cell_size = terrain_size / width  # 12.5 meters per cell
-
-        min_x, min_y, max_x, max_y = -62.5, -62.5, 62.5, 62.5
+        half_width = TERRAIN_WIDTH / 2.0
+        min_bound, max_bound = -half_width, half_width
         if terrain and hasattr(terrain, '_bounds_min') and hasattr(terrain, '_bounds_max'):
-            min_x, min_y = terrain._bounds_min.x, terrain._bounds_min.y
-            max_x, max_y = terrain._bounds_max.x, terrain._bounds_max.y
+            min_bound = terrain._bounds_min.x
+            max_bound = terrain._bounds_max.x
 
-        cell_width = (max_x - min_x) / width
-        cell_height_span = (max_y - min_y) / length
+        cell_width = (max_bound - min_bound) / width
+        cell_height_span = (max_bound - min_bound) / length
+        
+        print(f"[ProbabilityMap] Initialized grid size: {width}x{length}, World bounds: [{min_bound:.1f}, {max_bound:.1f}] (Width: {TERRAIN_WIDTH:.1f}m, Scale: {TERRAIN_SCALE})")
 
-                # 1. Collect heights and surface types across all cells
-        raw_heights = []
-        cell_data_map = {}
-        for y in range(length):
-            for x in range(width):
-                world_x = min_x + (x + 0.5) * cell_width
-                world_y = min_y + (y + 0.5) * cell_height_span
+                # Step 1: Update ProbabilityMap.__init__ Signature & LKP Handling (forced to (0, 0) if not provided)
+        if last_known_coords is not None:
+            lkp_x, lkp_y = last_known_coords
+        else:
+            lkp_x, lkp_y = 0.0, 0.0
+
+        # Step 2 & 3: Implement Robust Terrain Height Collection & Multi-Point Sub-Sampling for Roads & Buildings
+        valid_heights = []
+        cell_surface_map = {}
+        
+        ys = np.linspace(max_bound, min_bound, length)  # North to South
+        xs = np.linspace(min_bound, max_bound, width)   # West to East
+        
+        for r, y in enumerate(ys):
+            for c, x in enumerate(xs):
+                world_x = x + 0.5 * cell_width
+                world_y = y + 0.5 * cell_height_span
                 
+                # Fine sub-samples for roads/buildings across the cell (10x10 sub-point matrix)
+                sub_xs = np.linspace(x, x + cell_width, 10)
+                sub_ys = np.linspace(y, y + cell_height_span, 10)
+                
+                surface_type = "Terrain"
+                z = None
                 if terrain and hasattr(terrain, 'get_surface_info'):
-                    cell_z, surface_type = terrain.get_surface_info(world_x, world_y)
-                else:
-                    cell_z = terrain.get_z(world_x, world_y) if terrain else 0.0
-                    surface_type = "Terrain"
-                    
-                cell_data_map[(x, y)] = (cell_z, surface_type)
-                raw_heights.append(cell_z)
+                    z, _ = terrain.get_surface_info(world_x, world_y)
+                elif terrain and hasattr(terrain, 'get_z'):
+                    z = terrain.get_z(world_x, world_y)
+                
+                # Robust fallback: if z == 0.0 or z is None, query terrain.ground_index.max_height(...)
+                if z == 0.0 or z is None:
+                    if terrain and hasattr(terrain, 'ground_index') and hasattr(terrain.ground_index, 'max_height'):
+                        z = terrain.ground_index.max_height(world_x - 6.0, world_y - 6.0, world_x + 6.0, world_y + 6.0)
+                    if z is None:
+                        z = 0.0
+                
+                road_hits = 0
+                bldg_hits = 0
+                for sx in sub_xs:
+                    for sy in sub_ys:
+                        if terrain and hasattr(terrain, 'get_surface_info'):
+                            _, st = terrain.get_surface_info(sx, sy)
+                        else:
+                            st = "Terrain"
+                        if st == "Roads":
+                            road_hits += 1
+                        elif st == "Buildings":
+                            bldg_hits += 1
+                            
+                if road_hits >= 3:
+                    surface_type = "Roads"
+                elif bldg_hits >= 3:
+                    surface_type = "Buildings"
+                        
+                cell_surface_map[(r, c)] = (z, surface_type)
+                if z != 0.0:
+                    valid_heights.append(z)
 
-        min_z = min(raw_heights) if raw_heights else 0.0
-        max_z = max(raw_heights) if raw_heights else 1.0
+        min_z = min(valid_heights) if valid_heights else 0.0
+        max_z = max(valid_heights) if valid_heights else 1.0
         z_range = max(1.0, max_z - min_z)
 
-        # Build normalized terrain grid and apply explicit surface bonuses
-        terrain_grid = [[1.0 for x in range(width)] for y in range(length)]
-        for y in range(length):
-            for x in range(width):
-                world_x = min_x + (x + 0.5) * cell_width
-                world_y = min_y + (y + 0.5) * cell_height_span
+        # Step 4: Compute and Store the 4 Component Grids
+        self.terrain_base_grid = np.zeros((length, width))
+        self.person_decay_grid = np.zeros((length, width))
+        self.road_boost_grid = np.ones((length, width))
+        raw_combined_grid = np.zeros((length, width))
+        
+        for r in range(length):
+            for c in range(width):
+                z, surface_type = cell_surface_map[(r, c)]
                 
-                # Get exact height and surface type from terrain
-                if terrain and hasattr(terrain, 'get_surface_info'):
-                    cell_z, surface_type = terrain.get_surface_info(world_x, world_y)
+                # self.terrain_base_grid: Normalized height-based scores (1.0 - normalized_height * 0.8)
+                if z == 0.0:
+                    base_score = 0.5
                 else:
-                    cell_z, surface_type = (terrain.get_z(world_x, world_y) if terrain else 0.0), "Terrain"
+                    norm_h = max(0.0, min(1.0, (z - min_z) / z_range))
+                    base_score = max(0.1, 1.0 - (norm_h * 0.8))
+                self.terrain_base_grid[r, c] = base_score
+                
+                        # self.person_decay_grid: Exponential distance decay from (0, 0)
+                cell_center_x = min_bound + (c + 0.5) * cell_width
+                cell_center_y = max_bound - (r + 0.5) * cell_height_span
+                dist = np.hypot(cell_center_x - lkp_x, cell_center_y - lkp_y)
+                decay_score = max(0.1, np.exp(-dist / (TERRAIN_WIDTH * 0.28)))
+                self.person_decay_grid[r, c] = decay_score
+                
+                # self.road_boost_grid: Surface multipliers (1.5 for Roads, 1.3 for Buildings, 1.0 for Terrain)
+                boost = 1.0
+                if surface_type == "Roads":
+                    boost = 1.5
+                elif surface_type == "Buildings":
+                    boost = 1.3
+                self.road_boost_grid[r, c] = boost
+                
+                # Raw Combined Product
+                raw_combined_grid[r, c] = base_score * decay_score * boost
 
-                normalized_height = (cell_z - min_z) / z_range
-                base_score = max(0.1, 1.0 - (normalized_height * 0.9))
+        # self.grid (Final Probability Grid): Combined product scaled via Min-Max normalization strictly between 0.1 and 1.0
+        raw_min = np.min(raw_combined_grid)
+        raw_max = np.max(raw_combined_grid)
+        raw_range = max(1e-5, raw_max - raw_min)
+        final_probability_grid = 0.1 + 0.9 * ((raw_combined_grid - raw_min) / raw_range)
 
-                # Explicit bonuses based on exact OBJ node tags (roads/buildings)
-                if "Roads" in surface_type:
-                    base_score *= 1.5   # 50% explicit boost for roads
-                elif "Buildings" in surface_type:
-                    base_score *= 1.3   # 30% explicit boost for buildings
+                # Store grids as list of lists (or arrays) for seamless compatibility
+        self.grid = final_probability_grid.tolist() if hasattr(final_probability_grid, 'tolist') else final_probability_grid
+        self.terrain_grid = self.terrain_base_grid.tolist() if hasattr(self.terrain_base_grid, 'tolist') else self.terrain_base_grid
 
-                terrain_grid[y][x] = min(2.0, base_score)
+        np.set_printoptions(precision=3, suppress=True, linewidth=100)
+        
+        elevation_grid = np.zeros((length, width))
+        for r in range(length):
+            for c in range(width):
+                z, _ = cell_surface_map[(r, c)]
+                elevation_grid[r, c] = z
 
-        self.terrain_grid = terrain_grid
+        print("\n" + "="*60)
+        print(" NUMERICAL GRID 0: TERRAIN ELEVATIONS (Z heights in meters)")
+        print("="*60)
+        print(elevation_grid)
 
-        # 2. Pure terrain-only grid (no person data / LKP distance decay)
-        self.grid = [[max(0.1, terrain_grid[y][x]) for x in range(width)] for y in range(length)]
+        print("\n" + "="*60)
+        print(" CORRECTED GRID 1: TERRAIN BASE SCORES")
+        print("="*60)
+        print(self.terrain_base_grid)
+        
+        print("\n" + "="*60)
+        print(" CORRECTED GRID 2: PERSON DECAY SCORES (Scaled to 125m map)")
+        print("="*60)
+        print(self.person_decay_grid)
+        
+        print("\n" + "="*60)
+        print(" CORRECTED GRID 3: ROAD / BUILDING BOOST FACTORS")
+        print("="*60)
+        print(self.road_boost_grid)
+        
+        print("\n" + "="*60)
+        print(" CORRECTED GRID 4: NORMALIZED FINAL PROBABILITY GRID")
+        print("="*60)
+        print(final_probability_grid)
 
-        print("--- 10x10 Probability Grid (Terrain + Tagged Roads/Buildings Boost) ---")
-        for row in self.grid:
-            print([round(val, 3) for val in row])
-        print("---------------------------------------------------------")
+        print("\n" + "="*60)
+        print(" ASCII PROBABILITY HEATMAP (Low . -> High # / @)")
+        print("="*60)
+        
+        ramp = " .:-=+*#%@"
+        for row in final_probability_grid:
+            heatmap_row = []
+            for val in row:
+                idx = int(np.clip((val - np.min(final_probability_grid)) / (max(1e-5, np.max(final_probability_grid) - np.min(final_probability_grid))) * (len(ramp) - 1), 0, len(ramp) - 1))
+                heatmap_row.append(ramp[idx] * 3)
+            print(" ".join(heatmap_row))
+        print("="*60 + "\n")
 
     def probability_of(self, col, row) -> float:
         if 0 <= row < len(self.grid) and 0 <= col < len(self.grid[0]):
@@ -105,3 +206,39 @@ class ProbabilityMap:
         for col, row in cells:
             if 0 <= row < len(self.grid) and 0 <= col < len(self.grid[0]):
                 self.grid[row][col] = 0.0
+
+    def get_highest_probability_coords(self) -> tuple[float, float]:
+        """Returns the world (x, y) coordinates of the cell with the highest probability."""
+        grid_arr = np.array(self.grid)
+        r, c = np.unravel_index(np.argmax(grid_arr), grid_arr.shape)
+        width, length = 10, 10
+        min_bound, max_bound = -62.5, 62.5
+        cell_width = (max_bound - min_bound) / width
+        cell_height_span = (max_bound - min_bound) / length
+        
+        cell_center_x = min_bound + (c + 0.5) * cell_width
+        cell_center_y = max_bound - (r + 0.5) * cell_height_span
+        return (cell_center_x, cell_center_y)
+
+    def sample_person_position(self) -> tuple[float, float]:
+        """Samples a person position weighted by the probability grid, with random sub-cell placement."""
+        grid_arr = np.array(self.grid)
+        flat_probs = grid_arr.flatten()
+        flat_probs /= np.sum(flat_probs)
+        chosen_idx = np.random.choice(len(flat_probs), p=flat_probs)
+        r, c = divmod(chosen_idx, grid_arr.shape[1])
+        
+        width, length = 10, 10
+        half_width = TERRAIN_WIDTH / 2.0
+        min_bound, max_bound = -half_width, half_width
+        cell_width = (max_bound - min_bound) / width
+        cell_height_span = (max_bound - min_bound) / length
+        
+        cell_min_x = min_bound + c * cell_width
+        cell_max_y = max_bound - r * cell_height_span
+        cell_min_y = cell_max_y - cell_height_span
+        
+        person_x = np.random.uniform(cell_min_x, cell_min_x + cell_width)
+        person_y = np.random.uniform(cell_min_y, cell_max_y)
+        
+        return (person_x, person_y)
