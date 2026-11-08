@@ -2,7 +2,7 @@
 from debug.collision_visuals import CollisionBoxVisual
 from debug.frustum_visual import FrustumVisual
 from debug.ray_visuals import RayVisuals
-
+from debug.corridor_visual import CorridorVisual
 
 class DebugController:
     """Single entry point for debug visualization. Everything is off by default."""
@@ -13,6 +13,7 @@ class DebugController:
         self._collision_visuals = []
         self._frustum_visual = None
         self._ray_visuals = RayVisuals(render)
+        self._corridor_visual = None
 
     def register_object(self, node):
         """Add a red AABB outline for one scene object."""
@@ -35,11 +36,29 @@ class DebugController:
         """Feed the latest camera scan — updates ray visuals."""
         self._ray_visuals.update(scan_result.rays)
 
+    def register_corridor(self, render, lidar):
+        self._corridor_visual = CorridorVisual(
+            render=render,
+            range_units=lidar.range,
+            width=lidar.width * 2,     # lidar.width is half-extent
+            height=lidar.height,
+        )
+        if self.enabled:
+            self._corridor_visual.set_visible(True)
+
+    def update_corridor(self, drone_pos, scan_direction, obstacle_detected):
+        if self._corridor_visual is None:
+            return
+        self._corridor_visual.set_pose(drone_pos, scan_direction)
+        self._corridor_visual.set_obstacle_detected(obstacle_detected)
+
     def toggle(self):
         self.enabled = not self.enabled
         for visual in self._collision_visuals:
             visual.set_visible(self.enabled)
         if self._frustum_visual is not None:
             self._frustum_visual.set_visible(self.enabled)
+        if self._corridor_visual is not None:
+            self._corridor_visual.set_visible(self.enabled)
         self._ray_visuals.set_visible(self.enabled)
         print(f"Debug: {'ON' if self.enabled else 'OFF'}")

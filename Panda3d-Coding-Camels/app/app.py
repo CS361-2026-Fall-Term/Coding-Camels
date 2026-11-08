@@ -138,9 +138,10 @@ class App(ShowBase):
             self.debug.register_object(obstacle)
         self.debug.register_object(self.world.person.node)
         self.debug.attach_frustum(
-                rig_np=self.camera_sensor.detection_rig,
-                lens=self.camera_sensor.detection_lens,
-                )
+            rig_np=self.camera_sensor.detection_rig,
+            lens=self.camera_sensor.detection_lens,
+        )
+        self.debug.register_corridor(self.render, self.lidar)    # ← render, not drone.node
         self.accept("c", self.debug.toggle)
 
     def _setup_obstacles(self):
@@ -211,13 +212,20 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     # Per frame
     # ------------------------------------------------------------------
+
     def update(self, task):
         dt = globalClock.getDt()
 
         previous_position = self.drone.node.getPos(self.render)
         self.lidar.update(dt, DESTINATION_POSITION)
-
         self.camera_controller.update(dt)
+
+        # Corridor visual: position at drone, aim along last scan direction
+        self.debug.update_corridor(
+            drone_pos=self.drone.position,
+            scan_direction=self.lidar.last_scan_direction,
+            obstacle_detected=self.lidar.last_scan_had_obstacle,
+        )
 
         scan = self.camera_sensor.scan(self.world, dt)
         self.debug.on_scan(scan)

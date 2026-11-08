@@ -40,6 +40,9 @@ class LidarController:
 
         self.height_offsets = (-self.height / 2, 0, self.height / 2)
 
+        self.last_detections: list[Detection] = []
+        self.last_scan_direction = Vec3(0, 1, 0)   # default: drone forward
+
         # LIDAR does not need to scan every rendered frame.
         self.scan_interval = 0.10
 
@@ -159,14 +162,14 @@ class LidarController:
         return segments
 
     def get_detected_objects(self, waypoints):
-        """
-        Detect tagged objects intersecting the upcoming trajectory.
-
-        Multiple CollisionSegments are stored in one CollisionNode. All segments
-        are updated before the traverser runs, so each trajectory segment
-        only requires one collision traversal.
-        """
         segments = self.get_upcoming_segments(waypoints)
+        # Persist direction of the first segment for the corridor visual.
+        if segments:
+            start, end, _ = segments[0]
+            d = end - start
+            if d.length() > 0.001:
+                self.last_scan_direction = d.normalized()
+
         detections = []
         for start, end, path_distance in segments:
             direction = end - start
@@ -244,7 +247,6 @@ class LidarController:
                 hit_distance = (hit_position - ray_origin).length()
 
                 # Keep the reported hit within this trajectory segment.
-                # The CollisionSegment is finite; this is an extra safety check.
                 if hit_distance > segment_length:
                     continue
 
@@ -289,8 +291,14 @@ class LidarController:
                         distance_is_estimated=existing_detection.distance_is_estimated,
                     )
 
-        detections.sort(key=self.get_distance) # sorts detections by distance in ascending order
+        detections.sort(key=self.get_distance)
+        self.last_detections = detections
         return detections
+
+    @property
+    def last_scan_had_obstacle(self):
+        """True if the most recent LIDAR scan detected any obstacle."""
+        return any(d.object_type == "obstacle" for d in self.last_detections)
 
     def get_distance(self, detection):
         return detection.distance
