@@ -30,6 +30,8 @@ def _shortest_angle_diff(a, b):
 
 
 class CameraSensor:
+    RETURN_SPEED = 180.0 #deg/s, aim drift back toward default
+
     def __init__(
         self,
         app,
@@ -57,6 +59,8 @@ class CameraSensor:
         # Aim state — world-absolute orientation of the sensor.
         self._aim_yaw = app.drone.node.getH(app.render)
         self._aim_pitch = pitch
+        self._default_pitch = pitch
+        self._is_aiming = False
 
         self.detection_rig = app.render.attachNewNode("camera_sensor_rig")
         self.detection_rig.setPos(app.render, app.drone.position)
@@ -100,10 +104,14 @@ class CameraSensor:
     def aim_pitch(self):
         return self._aim_pitch
 
+    def set_aiming(self, aiming):
+        """Called by the controller each frame based on arrow-key state."""
+        self._is_aiming = aiming
+
     def adjust_aim(self, dyaw_deg, dpitch_deg):
-        """Accumulate aim deltas. Clamping happens in update_rig_pose()."""
+        """Move aim by deltas. Called only while operator presses arrow keys."""
         self._aim_yaw += dyaw_deg
-        self._aim_pitch += dpitch_deg
+        self._aim_pitch = max(-90.0, min(30.0, self._aim_pitch + dpitch_deg))
 
     def adjust_fov(self, delta_deg):
         import math
@@ -116,18 +124,13 @@ class CameraSensor:
             self.detection_lens.set_fov(new_h, new_v)
 
     def aim_at(self, world_point):
-        """Point the sensor at a world-space point. Subject to gimbal limits."""
+        """Set the initial aim target. Subject to return-to-default immediately after."""
         drone_pos = self.app.drone.position
         to_target = world_point - drone_pos
         horizontal = math.hypot(to_target.x, to_target.y)
         self._aim_yaw = math.degrees(math.atan2(-to_target.x, to_target.y))
         if horizontal > 0.001:
             self._aim_pitch = math.degrees(math.atan2(to_target.z, horizontal))
-        self.update_rig_pose()
-
-    def update_rig_pose(self):
-        """Public: pose the rig from current aim, with gimbal limits applied."""
-        self._update_rig_pose()
 
     # ------------------------------------------------------------------
     # SCAN
@@ -138,7 +141,7 @@ class CameraSensor:
         return self._last_result
 
     def scan(self, world, dt):
-        self._update_rig_pose()  # idempotent — cheap, called every frame
+        self._update_rig_pose(dt)
         self.scan_elapsed += dt
         if self.scan_elapsed < self.scan_interval:
             return self._last_result
@@ -162,23 +165,36 @@ class CameraSensor:
     # INTERNALS
     # ------------------------------------------------------------------
 
-    def _update_rig_pose(self):
-        """Track drone position; orient from aim with gimbal clamp."""
+    def _update_rig_pose(self, dt):
         drone = self.app.drone
         self.detection_rig.setPos(self.app.render, drone.position)
-
         drone_h = drone.node.getH(self.app.render)
-        drone_p = drone.node.getP(self.app.render)
 
+        # Return to default (drone heading, -45 pitch) when operator isn't aiming.
+        if not self._is_aiming:
+            yaw_target = drone_h
+            pitch_target = self._default_pitch
+
+            yaw_diff = _shortest_angle_diff(yaw_target, self._aim_yaw)
+            pitch_diff = pitch_target - self._aim_pitch
+
+            max_step = self.RETURN_SPEED * dt
+            if abs(yaw_diff) <= max_step:
+                self._aim_yaw = yaw_target
+            else:
+                self._aim_yaw += math.copysign(max_step, yaw_diff)
+            if abs(pitch_diff) <= max_step:
+                self._aim_pitch = pitch_target
+            else:
+                self._aim_pitch += math.copysign(max_step, pitch_diff)
+
+        # Gimbal yaw limit: ±120° offset from drone heading.
         yaw_offset = _shortest_angle_diff(self._aim_yaw, drone_h)
-        pitch_offset = self._aim_pitch - drone_p
-
         yaw_offset = max(-self._yaw_limit, min(self._yaw_limit, yaw_offset))
-        pitch_offset = max(-self._pitch_limit, min(self._pitch_limit, pitch_offset))
-
-        # Store back the clamped value so drag behavior persists.
         self._aim_yaw = drone_h + yaw_offset
-        self._aim_pitch = drone_p + pitch_offset
+
+        # Pitch bound (absolute): -90 (straight down) to +30 (slightly up).
+        self._aim_pitch = max(-90.0, min(30.0, self._aim_pitch))
 
         self.detection_rig.setHpr(self.app.render, self._aim_yaw, self._aim_pitch, 0)
 

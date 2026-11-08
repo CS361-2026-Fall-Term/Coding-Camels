@@ -84,9 +84,9 @@ class CameraController:
     # ------------------------------------------------------------------
 
     def update(self, dt):
+        dt = min(dt, 0.05)
         self._apply_aim_input(dt)
-        self.camera_sensor.update_rig_pose()
-        # Camera is parented to the rig; no per-frame pose needed.
+        # Posing happens inside CameraSensor.scan(), called from App.update.
 
     def _apply_aim_input(self, dt):
         speed = self.SENSOR_ROTATE_SPEED * dt
@@ -96,9 +96,13 @@ class CameraController:
         if self._keys["yaw_right"]:  dyaw -= speed
         if self._keys["pitch_up"]:   dpitch += speed
         if self._keys["pitch_down"]: dpitch -= speed
-        if dyaw or dpitch:
+
+        is_aiming = bool(dyaw or dpitch)
+        self.camera_sensor.set_aiming(is_aiming)
+        if is_aiming:
             self.camera_sensor.adjust_aim(dyaw, dpitch)
 
+        # zoom (unchanged)
         zoom_rate = self.SENSOR_ZOOM_KEY_RATE * dt
         zoomed = False
         if self._keys["fov_in"]:
