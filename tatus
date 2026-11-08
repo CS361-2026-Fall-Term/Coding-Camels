@@ -1,3 +1,0 @@
-[33m64bf9c4[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mcamera-sensor[m[33m)[m Wire CameraSensor into App; emit PersonDetected from camera scan
-[33mc44cc18[m Remove person detection from LidarController; delete PersonConeVisual
-[33m21cad64[m Add CameraSensor and ScanResult (unwired)
