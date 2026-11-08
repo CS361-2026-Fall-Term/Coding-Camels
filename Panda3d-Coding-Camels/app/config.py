@@ -12,13 +12,15 @@ DRONE_ALTITUDE_SPEED = 12.0    # units/sec, vertical climb/descend
 DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 
 # ----------------------------------------------------------------------
-# Waypoints
+# Waypoints / Altitude
 # ----------------------------------------------------------------------
-# World units above terrain that every snapped waypoint flies at.
-# See world/terrain.py::Terrain.snapped_waypoint.
-# TODO: set by user in UI instead (this acts as default value)
-TERRAIN_CLEARANCE = 100.0
+# Default target AGL (above ground level) for waypoints and the drone's
+# lower clamp. Operator can adjust at runtime via the UI.
+DEFAULT_DRONE_AGL = 30.0
 
+# Legacy: waypoint snapping constant. Deprecated in favor of
+# DEFAULT_DRONE_AGL. Kept temporarily until the refactor completes.
+TERRAIN_CLEARANCE = 100.0
 
 # ----------------------------------------------------------------------
 # Missing person
