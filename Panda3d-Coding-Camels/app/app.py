@@ -23,6 +23,7 @@ from mission.mission_log import MissionLog
 from sensing.camera_sensor import CameraSensor
 from sensing.lidar import LidarController
 from ui.hud import HUD
+from ui.camera_controller import CameraController
 from ui.minimap import Minimap
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
@@ -47,6 +48,7 @@ class App(ShowBase):
         self._setup_drone()
         self._setup_camera()
         self._setup_sensing()
+        self._setup_camera_controller()
         self._setup_obstacles()
         self._setup_debug()
         self._setup_ui()
@@ -107,16 +109,21 @@ class App(ShowBase):
         )
 
     def _setup_camera(self):
-        self.camLens.set_fov(90)
         self.camLens.set_near_far(0.1, 50000)
         self.disableMouse()
-        self.camera.reparentTo(self.drone.node)
-        self.camera.set_pos(*CAMERA_OFFSET)
-        self.camera.lookAt(self.drone.node)
 
     def _setup_sensing(self):
         self.lidar = LidarController(self, self.drone.get_speed())
         self.camera_sensor = CameraSensor(self)
+
+    def _setup_camera_controller(self):
+        self.camera_controller = CameraController(
+            base=self,
+            drone=self.drone,
+            detection_rig=self.camera_sensor.detection_rig,
+            detection_lens=self.camera_sensor.detection_lens,
+            chase_offset=CAMERA_OFFSET,
+        )
 
     def _setup_debug(self):
         self.debug = DebugController(self.render)
@@ -245,5 +252,6 @@ class App(ShowBase):
             if not self.drone.has_waypoints():
                 self.drone_is_done = True
 
-        self.hud.tick(dt, scan.detections) 
+        self.camera_controller.update()
+        self.hud.tick(dt, scan.detections)
         return task.cont

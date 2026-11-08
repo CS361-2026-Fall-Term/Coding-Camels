@@ -84,15 +84,14 @@ class CameraSensor:
     def scan(self, world, dt) -> ScanResult:
         """Throttled scan. Returns the most recent ScanResult.
 
-        Below the throttle threshold, returns the previous result without
-        doing any work. Above it, runs a full scan and caches the result.
+        The rig pose updates every frame regardless of scan throttle — this
+        keeps the camera view smooth when it's parented to the rig.
         """
+        self._update_rig_pose()          # ← moved above the throttle
         self.scan_elapsed += dt
         if self.scan_elapsed < self.scan_interval:
             return self._last_result
         self.scan_elapsed = 0.0
-
-        self._update_rig_pose()
 
         detections = []
         ray_records = []
