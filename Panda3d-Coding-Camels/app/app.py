@@ -15,6 +15,9 @@ from app.config import (
     SENSOR_RETURN_SPEED,
     STARTING_POSITION,
     DRONE_SCALE,
+    DRONE_ALTITUDE_SPEED,
+    DRONE_MOVE_SPEED,
+    DRONE_YAW_SPEED,
     TERRAIN_CLEARANCE,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
@@ -93,7 +96,14 @@ class App(ShowBase):
         self.droneCamera = self.camera
 
     def _setup_drone(self):
-        self.drone = Drone(self.render, STARTING_POSITION, scale=DRONE_SCALE)
+        self.drone = Drone(
+                self.render,
+                STARTING_POSITION,
+                scale=DRONE_SCALE,
+                move_speed=DRONE_MOVE_SPEED,
+                altitude_speed=DRONE_ALTITUDE_SPEED,
+                yaw_speed=DRONE_YAW_SPEED,
+                )
         # TODO: drone_is_done migrates to MissionController once that exists.
         self.drone_is_done = False
         self.navigation_paused = False

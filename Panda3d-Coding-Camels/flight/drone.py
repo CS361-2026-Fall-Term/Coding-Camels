@@ -13,7 +13,22 @@ class Drone:
     HEADING_BAR_LENGTH = 8.0
     HEADING_BAR_RADIUS = 0.15  # how far forward of the model's origin the bar starts
 
-    def __init__(self, parent, STARTING_POSITION, scale):
+    def __init__(
+            self,
+            parent,
+            STARTING_POSITION,
+            scale,
+            move_speed=None,
+            altitude_speed=None,
+            yaw_speed=None,
+            ):
+        if move_speed is not None:
+            self.MOVE_SPEED = move_speed
+        if altitude_speed is not None:
+            self.ALTITUDE_SPEED = altitude_speed
+        if yaw_speed is not None:
+            self.YAW_SPEED = yaw_speed
+
         self.node = base.loader.load_model("assets/sphere.obj")
         self.node.reparent_to(parent)
         self.SCALE = scale
