@@ -258,15 +258,6 @@ class Drone:
         current_pos = self.position
         self.node.set_pos(current_pos + Vec3(movement))
 
-    def update(self, dt, DESTINATION_POSITION=None, SPEED=MOVE_SPEED):
-        """Update heading, then move only after autonomous alignment."""
-        is_aligned = self.update_heading(dt, DESTINATION_POSITION)
-        if not is_aligned:
-            return Vec3(0, 0, 0)
-
-        movement = self.get_movement_delta(dt, DESTINATION_POSITION, SPEED)
-        self.apply_movement(movement)
-        return movement
 
     @property
     def position(self):
