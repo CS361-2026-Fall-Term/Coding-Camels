@@ -20,6 +20,7 @@ from app.config import (
     DRONE_YAW_SPEED,
     WAYPOINT_REACHED_RADIUS,
     DEFAULT_DRONE_AGL,
+    DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
 )
@@ -248,11 +249,8 @@ class App(ShowBase):
         self.hud.set_queue(self.drone.waypoints)
 
     def _load_initial_route(self):
-        route = [
-            (50, 50), (50, -50), (-50, -50), (-50, 50),
-            (PERSON_X_POSITION, PERSON_Y_POSITION),
-        ]
-        for x, y in route:
+        """Populate the drone's waypoint queue with the default patrol."""
+        for x, y in DEFAULT_ROUTE_XY:
             self.drone.enqueue_waypoint(
                 self.world.terrain.snapped_waypoint(x, y, self._center_clearance())
             )

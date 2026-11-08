@@ -33,6 +33,22 @@ PERSON_X_POSITION = random.randint(-200, 200)
 PERSON_Y_POSITION = random.randint(-200, 200)
 
 # ----------------------------------------------------------------------
+# Default route
+# ----------------------------------------------------------------------
+# Starting patrol waypoints (x, y), used to seed the drone's queue on
+# launch. Z is determined by the operator's AGL at runtime. The final
+# waypoint is the person's location so the drone's initial flight ends
+# near the target — test scaffolding; replaced by search-planner output
+# when the mission layer lands.
+DEFAULT_ROUTE_XY = (
+    (50, 50),
+    (50, -50),
+    (-50, -50),
+    (-50, 50),
+    (PERSON_X_POSITION, PERSON_Y_POSITION),
+)
+
+# ----------------------------------------------------------------------
 # Chase Camera
 # ----------------------------------------------------------------------
 CAMERA_OFFSET = (0, -50, 15)  # (x, y, z) relative to drone. (Left/Right, Forward/Back, Above/Below)
