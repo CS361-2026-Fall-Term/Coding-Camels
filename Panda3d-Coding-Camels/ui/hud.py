@@ -20,11 +20,12 @@ class HUD:
     LOG_MAX_LINES = 16
     DRONE_LABEL_OFFSET = Vec3(0, 0, 2)
 
-    def __init__(self, base, drone, get_terrain_z, terrain_clearance):
+    def __init__(self, base, drone, get_terrain_z, terrain_clearance, drone_bottom_offset=0.0):
         self.base = base
         self.drone = drone
         self.get_terrain_z = get_terrain_z
         self.terrain_clearance = terrain_clearance
+        self.drone_bottom_offset = drone_bottom_offset
 
         self._persons_seen = set()
         self._log_lines = deque(maxlen=self.LOG_MAX_LINES)
@@ -247,8 +248,9 @@ class HUD:
         else:
             mode = "AUTO"
 
+        agl = pos.z + self.drone_bottom_offset - self.get_terrain_z(pos.x, pos.y)
         self._drone_label_node.setText(
-            f"[{mode}]  {self._format_position(pos)}"
+            f"[{mode}]  ({pos.x:.1f}, {pos.y:.1f})  AGL {agl:.1f}"
         )
         self._drone_label_np.show()
 

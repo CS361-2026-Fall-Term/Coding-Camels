@@ -177,6 +177,7 @@ class App(ShowBase):
             drone=self.drone,
             get_terrain_z=self.world.terrain.get_z,
             terrain_clearance=DEFAULT_DRONE_AGL,
+            drone_bottom_offset=self.drone_bottom_offset,   # ← new
         )
         self.hud.set_drone_agl(self._drone_agl)          # ← initialize display
         self.waypoint_entry = WaypointEntry(
@@ -208,18 +209,24 @@ class App(ShowBase):
         self.hud.set_navigation_paused(self.navigation_paused)
 
     def set_drone_agl(self, value):
-        """Operator sets the target AGL. Re-snaps all queued waypoints."""
         self._drone_agl = max(0.0, value)
-
         terrain = self.world.terrain
+        clearance = self._center_clearance()
         for wp in self.drone.waypoints:
-            new_z = terrain.get_z(wp.x, wp.y) + self._drone_agl
+            new_z = terrain.get_z(wp.x, wp.y) + clearance
             wp.setZ(new_z)
-
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
         self.hud.set_drone_agl(self._drone_agl)
         self.hud.log(f"AGL set to {self._drone_agl:.1f}")
+
+    def _center_clearance(self):
+        """Convert body-bottom AGL to drone-center clearance for snapping.
+
+        Waypoints store drone-center positions. The operator's AGL refers to
+        the body's bottom. The gap between center and bottom is -bottom_offset.
+        """
+        return self._drone_agl - self.drone_bottom_offset
 
     # ------------------------------------------------------------------
     # Mission-facing state
@@ -238,31 +245,27 @@ class App(ShowBase):
         self.hud.set_queue(self.drone.waypoints)
 
     def _load_initial_route(self):
-        """Populate the drone's waypoint queue with a starting patrol."""
         route = [
             (50, 50), (50, -50), (-50, -50), (-50, 50),
             (PERSON_X_POSITION, PERSON_Y_POSITION),
         ]
         for x, y in route:
             self.drone.enqueue_waypoint(
-                    self.world.terrain.snapped_waypoint(x, y, self._drone_agl)
-
-                    )
+                self.world.terrain.snapped_waypoint(x, y, self._center_clearance())
+            )
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
 
     def _on_waypoint_submitted(self, x, y):
-        """Handle a validated waypoint submission from WaypointEntry.
-
-        Z is determined by the operator's AGL setting, not entered.
-        """
-        waypoint = self.world.terrain.snapped_waypoint(x, y, self._drone_agl)
+        waypoint = self.world.terrain.snapped_waypoint(
+            x, y, self._center_clearance()
+        )
         self.drone.enqueue_waypoint(waypoint)
         self.drone_is_done = False
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
         self.hud.log(
-            f"Enqueued waypoint ({x:.0f}, {y:.0f}, +{self._drone_agl:.0f}). "
+            f"Enqueued waypoint ({x:.0f}, {y:.0f}, +{self._drone_agl:.0f} AGL). "
             f"Queue length {len(self.drone.waypoints)}."
         )
 
