@@ -12,10 +12,11 @@ from app.config import (
     CAMERA_OFFSET,
     STARTING_POSITION,
     DRONE_SCALE,
-    TERRAIN_CLEARANCE,
+    WAYPOINT_OFFSET,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
 )
+from ui.grid_visualizer import GridVisualizer
 from mission.probability_map import ProbabilityMap
 from app.events import EventBus, MissionStarted
 from flight.drone import Drone
@@ -140,7 +141,7 @@ class App(ShowBase):
             base=self,
             drone=self.drone,
             get_terrain_z=self.world.terrain.get_z,
-            terrain_clearance=TERRAIN_CLEARANCE,
+            terrain_clearance=WAYPOINT_OFFSET,
         )
         self.waypoint_entry = WaypointEntry(
             base=self,
@@ -150,8 +151,8 @@ class App(ShowBase):
         self.waypoint_markers = WaypointMarkers(self.render, self.loader)
 
     def _setup_initial_route(self):
-        self._load_initial_route()
-        self.droneCamera.lookAt(self.drone.node)
+    # We initialize probability map here or in _setup_mission so it's available
+        pass
 
     # ------------------------------------------------------------------
     # Mission-facing state
@@ -162,13 +163,46 @@ class App(ShowBase):
             terrain=self.world.terrain,
             last_known_coords=(0.0, 0.0)
         )
+        # Initialize and draw grid visualizer on terrain
+        self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
+
         # Place person based on the probability grid
         person_x, person_y = self.probability_map.sample_person_position()
         if hasattr(self.world, 'person') and self.world.person:
             # Reposition person node on terrain
-            z = self.world.terrain.get_z(person_x, person_y)
+            z = self.world.terrain.get_z(person_x, person_y) + 5.0
             self.world.person.node.setPos(person_x, person_y, z)
         print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
+
+        # Track current cell being searched
+        self.current_cell = None
+        self.sweep_waypoints_remaining_for_cell = 0
+
+        self._enqueue_next_cell_sweep()
+        self.droneCamera.lookAt(self.drone.node)
+
+    def _enqueue_next_cell_sweep(self):
+        """Finds the highest probability cell, generates its sweep waypoints, enqueues them, and sets up cell tracking."""
+        r, c = self.probability_map.get_highest_probability_coords()
+        
+        # Check if max probability is essentially 0 or grid is fully searched
+        if self.probability_map.probability_of(c, r) <= 0.0:
+            print("[Mission] All cells searched or maximum probability is zero. Search complete!")
+            return
+
+        self.current_cell = (r, c)
+        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(r, c, self.world.terrain, WAYPOINT_OFFSET)
+        self.sweep_waypoints_remaining_for_cell = len(sweep_waypoints)
+        
+        print(f"[Mission] Routing drone to search highest probability cell ({r}, {c}) with {len(sweep_waypoints)} sweep waypoints.")
+        
+        for wp in sweep_waypoints:
+            self.drone.enqueue_waypoint(wp)
+            
+        self._sync_destination_from_queue()
+        self.waypoint_markers.refresh(self.drone.waypoints)
+
+
     def _sync_destination_from_queue(self):
         """Push the current destination and queue to the HUD."""
         global DESTINATION_POSITION
@@ -189,7 +223,7 @@ class App(ShowBase):
         ]
         for x, y in route:
             self.drone.enqueue_waypoint(
-                self.world.terrain.snapped_waypoint(x, y, TERRAIN_CLEARANCE)
+                self.world.terrain.snapped_waypoint(x, y, WAYPOINT_OFFSET)
             )
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
@@ -197,7 +231,7 @@ class App(ShowBase):
     def _on_waypoint_submitted(self, x, y, z):
         """Handle a validated waypoint submission from WaypointEntry."""
         waypoint = self.world.terrain.snapped_waypoint(
-            x, y, z if z > 0 else TERRAIN_CLEARANCE
+            x, y, z if z > 0 else WAYPOINT_OFFSET
         )
         self.drone.enqueue_waypoint(waypoint)
         self.drone_is_done = False
@@ -228,9 +262,23 @@ class App(ShowBase):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
                 popped = True
+                
+                # Track cell waypoint completion
+                if self.current_cell is not None:
+                    self.sweep_waypoints_remaining_for_cell -= 1
+                    if self.sweep_waypoints_remaining_for_cell <= 0:
+                        r, c = self.current_cell
+                        self.probability_map.mark_visited(c, r)
+                        print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited (probability set to 0.0).")
+                        self.current_cell = None
+
         if popped:
             self._sync_destination_from_queue()
             self.waypoint_markers.refresh(self.drone.waypoints)
+            
+            # If current cell sweep finished and drone queue is empty, trigger next cell sweep
+            if self.current_cell is None and not self.drone.has_waypoints() and not is_user_controlling:
+                self._enqueue_next_cell_sweep()
 
         if (
             not self.lidar.route_active
@@ -238,7 +286,9 @@ class App(ShowBase):
             and not is_user_controlling
         ):
             if not self.drone.has_waypoints():
-                self.drone_is_done = True
+                self._enqueue_next_cell_sweep()
+                if not self.drone.has_waypoints():
+                    self.drone_is_done = True
 
         self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
         return task.cont

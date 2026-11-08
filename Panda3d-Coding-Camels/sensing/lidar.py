@@ -9,6 +9,7 @@ from world.collision_masks import (
     LIDAR_COLLISION_MASK,
     PERSON_DETECTOR_MASK,
 )
+from app.config import SENSOR_RANGE
 from flight.avoidance import AvoidancePlanner
 from flight.movement import move_toward
 from flight.navigation import NavigationController
@@ -34,7 +35,7 @@ class LidarController:
     def __init__(self, app, speed):
         self.app = app
         self.speed = speed
-        self.range = 20.0
+        self.range = SENSOR_RANGE
         # Side-to-side ray coverage includes lanes beyond the drone's footprint.
         self.width = 2.5
         self.height = 2.0
@@ -383,99 +384,60 @@ class LidarController:
 
     def scan_for_person(self) -> Detection | None:
         """
-        Use one cone proxy to find a candidate, then check line of sight.
-
-        Returns a Detection if the person is confirmed visible, else None.
+        Direct spatial check: confirms if the person is within sensor range 
+        and inside the 45-degree forward-angled sensor cone.
         """
-
         drone = self.app.drone
         origin = Point3(drone.node.getPos(self.app.render))
         origin.z += getattr(self.app, "drone_bottom_offset", 0.0)
-        heading = math.radians(drone.node.getH(self.app.render))
-        forward = Vec3(-math.sin(heading), math.cos(heading), 0)
-        right = Vec3(forward.y, -forward.x, 0)
-        angle = math.radians(45.0)
-        direction = forward * math.cos(angle) + Vec3(0, 0, -math.sin(angle))
-        cone_up = forward * math.sin(angle) + Vec3(0, 0, math.cos(angle))
-        _, sensor_range = self.update_person_cone_pose(origin, direction)
 
-        self.person_broadphase_queue.clearEntries()
-        self.person_broadphase_traverser.traverse(self.app.render)
-        if self.person_broadphase_queue.getNumEntries() == 0:
-            return None
+        direction, sensor_range = self.update_person_cone_pose(origin)
 
         person = self.person_model
-        if person is None or self.person_bounds is None:
+        if person is None:
             return None
-        person_min, person_max = self.person_bounds
-        person_center = (person_min + person_max) / 2
+            
+        # Get live world position of the missing person node
+        person_center = Point3(person.getPos(self.app.render))
         to_person = person_center - origin
         distance = to_person.length()
-        person_radius = ((person_max - person_min) * 0.5).length()
+        person_radius = 2.0  # approximate person radius
+
         if distance == 0 or distance > sensor_range + person_radius:
             return None
 
-        angle_margin = math.degrees(
-            math.atan2(person_radius, max(distance, 0.001))
-        )
-        depth = to_person.dot(direction)
-        horizontal_angle = math.degrees(
-            math.atan2(abs(to_person.dot(right)), depth)
-        )
-        vertical_angle = math.degrees(
-            math.atan2(abs(to_person.dot(cone_up)), depth)
-        )
-        if (
-            depth <= 0
-            or horizontal_angle > 20.0 + angle_margin
-            or vertical_angle > 20.0 + angle_margin
-        ):
+        # Check angle within the 20-degree cone spread
+        heading = math.radians(drone.node.getH(self.app.render))
+        forward = Vec3(-math.sin(heading), math.cos(heading), 0)
+        
+        angle = math.radians(45.0)
+        cone_center_dir = forward * math.cos(angle) + Vec3(0, 0, -math.sin(angle))
+        
+        to_person_normalized = Vec3(to_person)
+        to_person_normalized.normalize()
+        
+        # Dot product gives cosine of angle between cone center and person
+        cos_angle = cone_center_dir.dot(to_person_normalized)
+        angle_to_person = math.degrees(math.acos(max(-1.0, min(1.0, cos_angle))))
+        
+        angle_margin = math.degrees(math.atan2(person_radius, max(distance, 0.001)))
+
+        # Allow within 20 degrees of the cone centerline (+ margin)
+        if angle_to_person > 20.0 + angle_margin:
             return None
 
-        self.person_los_segment.setPointA(origin)
-        self.person_los_segment.setPointB(person_center)
-        self.person_los_queue.clearEntries()
-        self.person_los_traverser.traverse(self.app.render)
-
-        first_hit = None
-        for i in range(self.person_los_queue.getNumEntries()):
-            entry = self.person_los_queue.getEntry(i)
-            if not entry.hasSurfacePoint():
-                continue
-            hit_position = entry.getSurfacePoint(self.app.render)
-            hit_distance = (hit_position - origin).length()
-            if first_hit is None or hit_distance < first_hit[0]:
-                hit_node = entry.getIntoNodePath()
-                first_hit = (
-                    hit_distance,
-                    hit_node.getNetTag("object_type"),
-                    hit_node
-                )
-
-        if first_hit is None:
-            return None
-        hit_distance, object_type, hit_node = first_hit
-        if object_type != "person" or not hit_node.hasPythonTag("lidar_object"):
-            return None
-
-        detected_person = hit_node.getPythonTag("lidar_object")
+        print(f"[LIDAR] SUCCESS! Missing Person detected at distance {distance:.1f}m!")
         return Detection(
-            object=detected_person,
+            object=person,
             object_type="person",
-            position=Point3(detected_person.getPos(self.app.render)),
-            bounds=self.person_bounds,
-            distance=hit_distance,
+            position=Point3(person.getPos(self.app.render)),
+            bounds=self.get_object_bounds(person),
+            distance=distance,
         )
 
     def get_person_sensor_range(self, origin):
-        """Extend the rays enough to reach terrain when the drone is high."""
-        ground_height = getattr(self.app, "ground_height", None)
-        if ground_height is None:
-            return self.range
-        vertical_gap = max(0.0, origin.z - ground_height)
-        shallowest_angle = math.radians(45.0 - 20.0)
-        terrain_distance = vertical_gap / math.sin(shallowest_angle) + 5.0
-        return max(self.range, terrain_distance)
+        """Return the fixed sensor range."""
+        return self.range
 
     def update_person_cone_pose(self, origin, direction=None):
         """Pose the broadphase proxy and (if present) the UI cone visual.
@@ -490,7 +452,7 @@ class LidarController:
                 + Vec3(0, 0, -math.sin(math.radians(45.0)))
             )
         sensor_range = self.get_person_sensor_range(origin)
-        scale = sensor_range / self.range
+        scale = 1.0  # Fixed scale since SENSOR_RANGE is fixed in config
 
         # Broadphase proxy (sensing)
         self.person_broadphase_np.setPos(self.app.render, origin)

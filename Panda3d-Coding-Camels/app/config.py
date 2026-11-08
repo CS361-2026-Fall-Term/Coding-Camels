@@ -8,16 +8,18 @@ CAMERA_OFFSET = (0, -30, 10)  # (x, y, z) relative to drone. (Left/Right, Forwar
 # ----------------------------------------------------------------------
 # Drone
 # ----------------------------------------------------------------------
-STARTING_POSITION = [0, 0, 0]
+STARTING_POSITION = [-120.0, -120.0, 50.0]
 DRONE_SCALE = 0.5
 
 
 # ----------------------------------------------------------------------
-# Waypoints
+# Waypoints & Search
 # ----------------------------------------------------------------------
 # World units above terrain that every snapped waypoint flies at.
 # See world/terrain.py::Terrain.snapped_waypoint.
-TERRAIN_CLEARANCE = 30.0
+WAYPOINT_OFFSET = 10.0  # World units above terrain that every snapped waypoint flies at.
+CELL_SWEEP_WAYPOINTS_COUNT = 5  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
+SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (meters)
 
 
 # ----------------------------------------------------------------------

@@ -1,6 +1,11 @@
 from math import sqrt
 import numpy as np
-from app.config import TERRAIN_SCALE, TERRAIN_WIDTH
+from app.config import (
+    TERRAIN_SCALE,
+    TERRAIN_WIDTH,
+    CELL_SWEEP_WAYPOINTS_COUNT,
+    WAYPOINT_OFFSET,
+)
 
 
 def calculate_max_radius(age, mobility_score):
@@ -211,14 +216,38 @@ class ProbabilityMap:
         """Returns the world (x, y) coordinates of the cell with the highest probability."""
         grid_arr = np.array(self.grid)
         r, c = np.unravel_index(np.argmax(grid_arr), grid_arr.shape)
+        return (r, c)
+
+    def get_cell_sweep_waypoints(self, r, c, terrain, clearance=30.0):
+        """Generates a thorough lawnmower / zig-zag waypoint sweep pattern covering the entirety of cell (r, c)."""
         width, length = 10, 10
-        min_bound, max_bound = -62.5, 62.5
+        half_width = TERRAIN_WIDTH / 2.0
+        min_bound, max_bound = -half_width, half_width
+        if terrain and hasattr(terrain, '_bounds_min') and hasattr(terrain, '_bounds_max'):
+            min_bound = terrain._bounds_min.x
+            max_bound = terrain._bounds_max.x
+
         cell_width = (max_bound - min_bound) / width
         cell_height_span = (max_bound - min_bound) / length
-        
-        cell_center_x = min_bound + (c + 0.5) * cell_width
-        cell_center_y = max_bound - (r + 0.5) * cell_height_span
-        return (cell_center_x, cell_center_y)
+
+        cell_min_x = min_bound + c * cell_width
+        cell_max_y = max_bound - r * cell_height_span
+        cell_min_y = cell_max_y - cell_height_span
+        cell_max_x = cell_min_x + cell_width
+
+        # Create a grid inside this cell based on config count
+        sweep_xs = np.linspace(cell_min_x + 0.1 * cell_width, cell_max_x - 0.1 * cell_width, CELL_SWEEP_WAYPOINTS_COUNT)
+        sweep_ys = np.linspace(cell_min_y + 0.1 * cell_height_span, cell_max_y - 0.1 * cell_height_span, CELL_SWEEP_WAYPOINTS_COUNT)
+
+        waypoints = []
+        for i, y in enumerate(sweep_ys):
+            # Alternate directions for lawnmower zig-zag pattern
+            row_xs = sweep_xs if i % 2 == 0 else reversed(sweep_xs)
+            for x in row_xs:
+                z = terrain.get_z(x, y) if terrain else 0.0
+                waypoints.append((x, y, z + clearance))
+
+        return waypoints
 
     def sample_person_position(self) -> tuple[float, float]:
         """Samples a person position weighted by the probability grid, with random sub-cell placement."""
