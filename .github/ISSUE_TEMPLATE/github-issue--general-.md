@@ -16,9 +16,9 @@ assignees: ''
 - [ ] Item3
 
 ### Acceptance Criteria
--
--
--
+- [ ] Criterion1
+- [ ] Criterion2
+- [ ] Criterion3
 
 ### Definition of Done
 - All Acceptance Criteria have been satisfied
