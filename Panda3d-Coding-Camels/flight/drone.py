@@ -60,7 +60,7 @@ class Drone:
         # Waypoint queue: FIFO list of Point3 targets.
         self.waypoints: list[Point3] = []
         # Distance (world units) at which a waypoint is considered reached.
-        self.WAYPOINT_THRESHOLD = 0.5
+        self.WAYPOINT_THRESHOLD = 2.0
 
     def get_speed(self):
         return self.MOVE_SPEED
