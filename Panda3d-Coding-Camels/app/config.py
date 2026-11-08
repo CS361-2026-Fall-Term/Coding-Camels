@@ -1,9 +1,5 @@
 """Application-wide constants. Imports nothing from this codebase."""
 import random
-# ----------------------------------------------------------------------
-# Primary Camera
-# ----------------------------------------------------------------------
-CAMERA_OFFSET = (0, -50, 15)  # (x, y, z) relative to drone. (Left/Right, Forward/Back, Above/Below)
 
 # ----------------------------------------------------------------------
 # Drone
@@ -29,15 +25,24 @@ PERSON_X_POSITION = random.randint(-200, 200)
 PERSON_Y_POSITION = random.randint(-200, 200)
 
 # ----------------------------------------------------------------------
+# Chase Camera
+# ----------------------------------------------------------------------
+CAMERA_OFFSET = (0, -50, 15)  # (x, y, z) relative to drone. (Left/Right, Forward/Back, Above/Below)
+
+# ----------------------------------------------------------------------
 # Sensor / First-Person Camera
 # ----------------------------------------------------------------------
-# Far plane for the detection lens. Controls:
-#   - frustum broadphase extent (detection range)
-#   - first-person render far plane
-#   - frustum wireframe far rectangle
-# Keep an eye on perf if you push this past ~1000 — the LIDAR scene traversal
-# cost for corner raycasts is the same, but distant candidates now qualify
-# for tests.
+# Far plane for the detection lens. Controls detection range, first-person
+# render distance, and frustum wireframe extent.
+FIRST_PERSON_FAR = 200.0
 
-# TODO: zoom increase far?
-FIRST_PERSON_FAR = 100.0 
+# Starting FOV for the detection lens (vertical degrees). The operator can
+# zoom in/out at runtime; this is the value they start at, and the value
+# the sensor returns to only if something resets it explicitly.
+DEFAULT_SENSOR_FOV = 30.0
+
+# How fast (deg/s) the sensor aim drifts back to its default
+# (drone heading, 45° down) after the operator releases the arrow keys.
+# 180 = twice the drone's yaw rate, so the sensor can catch up to a turning
+# drone even at full yaw speed. Higher = snappier, lower = more sluggish.
+SENSOR_RETURN_SPEED = 30.0

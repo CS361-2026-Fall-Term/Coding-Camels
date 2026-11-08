@@ -10,7 +10,9 @@ loadPrcFileData("", "model-cache-textures #f")
 
 from app.config import (
     CAMERA_OFFSET,
+    DEFAULT_SENSOR_FOV,
     FIRST_PERSON_FAR,
+    SENSOR_RETURN_SPEED,
     STARTING_POSITION,
     DRONE_SCALE,
     TERRAIN_CLEARANCE,
@@ -114,7 +116,12 @@ class App(ShowBase):
 
     def _setup_sensing(self):
         self.lidar = LidarController(self, self.drone.get_speed())
-        self.camera_sensor = CameraSensor(self, far=FIRST_PERSON_FAR)
+        self.camera_sensor = CameraSensor(
+            self,
+            fov=DEFAULT_SENSOR_FOV,
+            far=FIRST_PERSON_FAR,
+            return_speed=SENSOR_RETURN_SPEED,
+        )
 
     def _setup_camera_controller(self):
         self.camera_controller = CameraController(

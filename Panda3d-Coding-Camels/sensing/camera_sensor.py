@@ -30,8 +30,6 @@ def _shortest_angle_diff(a, b):
 
 
 class CameraSensor:
-    RETURN_SPEED = 180.0 #deg/s, aim drift back toward default
-
     def __init__(
         self,
         app,
@@ -45,12 +43,14 @@ class CameraSensor:
         fov_max=90.0,
         yaw_limit=120.0,
         pitch_limit=85.0,
+        return_speed=180.0,
     ):
         self.app = app
         self.scan_interval = scan_interval
         self.scan_elapsed = scan_interval
         self.object_types = object_types
 
+        self._return_speed = return_speed
         self._yaw_limit = yaw_limit
         self._pitch_limit = pitch_limit
         self._fov_min = fov_min
@@ -178,7 +178,7 @@ class CameraSensor:
             yaw_diff = _shortest_angle_diff(yaw_target, self._aim_yaw)
             pitch_diff = pitch_target - self._aim_pitch
 
-            max_step = self.RETURN_SPEED * dt
+            max_step = self._return_speed * dt
             if abs(yaw_diff) <= max_step:
                 self._aim_yaw = yaw_target
             else:
