@@ -13,7 +13,7 @@ DRONE_SCALE = 0.5
 # ----------------------------------------------------------------------
 # World units above terrain that every snapped waypoint flies at.
 # See world/terrain.py::Terrain.snapped_waypoint.
-TERRAIN_CLEARANCE = 100.0
+TERRAIN_CLEARANCE = 50.0
 
 
 # ----------------------------------------------------------------------

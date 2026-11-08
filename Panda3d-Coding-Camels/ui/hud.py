@@ -56,6 +56,7 @@ class HUD:
             "Q / E      Rotate Drone\n"
             "Arrows     Sensor Aim\n"
             "- / =      Sensor Zoom\n"
+            "(Scroll)   Sensor Zoom\n"
             "V          Toggle View\n"
             "T          Pause Navigation\n"
             "C          Toggle Debug\n"
