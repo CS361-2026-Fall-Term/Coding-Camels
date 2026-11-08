@@ -120,8 +120,9 @@ class App(ShowBase):
 
         # Clamp to terrain before anything else touches the drone.
         self.world.terrain.clamp_drone(
-            self.drone, self.drone_bottom_offset, self.drone_ground_radius
-        )
+                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+                self._drone_agl,
+                )
 
     def _setup_camera(self):
         self.camLens.set_near_far(0.1, 50000)
@@ -164,8 +165,9 @@ class App(ShowBase):
     def _setup_obstacles(self):
         self.world.spawn_obstacles(self, self.drone)
         self.world.terrain.clamp_drone(
-            self.drone, self.drone_bottom_offset, self.drone_ground_radius
-        )
+                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+                self._drone_agl,
+                )
 
     def _setup_ui(self):
         self.drone.bind_keys(self)
@@ -289,8 +291,9 @@ class App(ShowBase):
             ))
 
         self.world.terrain.clamp_drone(
-            self.drone, self.drone_bottom_offset, self.drone_ground_radius
-        )
+                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+                self._drone_agl,
+                )
         blocked_obstacle = self.world.constrain_movement(previous_position)
         if blocked_obstacle is not None:
             self.lidar.report_movement_blocked(blocked_obstacle)
