@@ -158,6 +158,7 @@ class App(ShowBase):
     def _setup_ui(self):
         self.drone.bind_keys(self)
         self.accept("t", self._toggle_navigation)
+        self.accept("escape", self.userExit)
         self.hud = HUD(
             base=self,
             drone=self.drone,
@@ -221,15 +222,20 @@ class App(ShowBase):
         self.waypoint_markers.refresh(self.drone.waypoints)
 
     def _on_waypoint_submitted(self, x, y, z):
-        waypoint = self.world.terrain.snapped_waypoint(
-            x, y, z if z > 0 else TERRAIN_CLEARANCE
-        )
+        """Handle a validated waypoint submission from WaypointEntry.
+
+        TERRAIN_CLEARANCE acts as a floor. The entered z becomes the
+        requested clearance, but is bumped up to TERRAIN_CLEARANCE if
+        it's below. Negative or zero z falls through to the floor.
+        """
+        clearance = max(z, TERRAIN_CLEARANCE)
+        waypoint = self.world.terrain.snapped_waypoint(x, y, clearance)
         self.drone.enqueue_waypoint(waypoint)
         self.drone_is_done = False
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
         self.hud.log(
-            f"Enqueued waypoint ({x:.0f}, {y:.0f}, {z:.0f}). "
+            f"Enqueued waypoint ({x:.0f}, {y:.0f}, +{clearance:.0f}). "
             f"Queue length {len(self.drone.waypoints)}."
         )
 
