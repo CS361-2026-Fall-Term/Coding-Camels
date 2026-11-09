@@ -44,7 +44,7 @@ class HUD:
     def _build_instructions_panel(self):
         self._instructions_frame = DirectFrame(
             frameColor=(0, 0, 0, 0.65),
-            frameSize=(0, 0.55, -1.30, 0),      # was -1.15
+            frameSize=(0, 0.60, -1.30, 0),      # was -1.15
             pos=(0.02, 0, -0.02),
             parent=self.base.a2dTopLeft,
         )
@@ -58,8 +58,9 @@ class HUD:
             "Arrows     Sensor Aim\n"
             "- / =      Sensor Zoom\n"
             "(Scroll)   Sensor Zoom\n"
-            "V          Toggle View\n"
-            "T          Pause Navigation\n"
+            "V          Toggle Camera View\n"
+            "X          Toggle Camera Follow\n"
+            "T          Pause Auto Navigation\n"
             "C          Toggle Debug\n"
             "Escape     Quit"
         )

@@ -194,6 +194,7 @@ class App(ShowBase):
     def _setup_ui(self):
         self.drone.bind_keys(self)
         self.accept("t", self._toggle_navigation)
+        self.accept("x", self._toggle_camera_auto_aim)
         self.accept("escape", self.userExit)
         self.hud = HUD(
                 base=self,
@@ -216,18 +217,26 @@ class App(ShowBase):
 
 
     # ------------------------------------------------------------------
-    # Navigation state
+    # Navigation + Camera state
     # ------------------------------------------------------------------
+
+    def _toggle_camera_auto_aim(self):
+        new_state = not self.camera_sensor.auto_aim_enabled
+        self.camera_sensor.set_auto_aim(new_state)
+
+        # Stage 3: Log the state to the HUD
+        state_str = "ON" if new_state else "OFF"
+        self.hud.log(f"Camera auto-follow: {state_str}")
     
     def _toggle_navigation(self):
         self.navigation_paused = not self.navigation_paused
-        self.camera_sensor.set_auto_aim(not self.navigation_paused)    # ← new
+        
         if self.navigation_paused:
             if self.lidar.planner.avoidance_active:
                 self.lidar.planner.cancel_avoidance_for_manual()
-            self.hud.log("Navigation paused — auto-aim off")
+            self.hud.log("Navigation paused")
         else:
-            self.hud.log("Navigation resumed — auto-aim on")
+            self.hud.log("Navigation resumed")
         self.hud.set_navigation_paused(self.navigation_paused)
 
     def set_drone_agl(self, value):
