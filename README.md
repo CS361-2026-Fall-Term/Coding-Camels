@@ -74,6 +74,8 @@ Once the drone detects the missing person, the simulation ends and alerts Hubert
 
 
 ---
+## Dependencies
+`python, numpy, panda3d`
 
 ## Installation Instructions
 Use the following command to install Panda3D:
