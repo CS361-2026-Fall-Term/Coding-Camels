@@ -315,7 +315,7 @@ class LidarController:
     #
     # For the person detection PBI, adjust this to match the logic used in that system.
     # ------------------------------------------------------------------
-
+    #TODO this we believe is depreciated, might be a pain to remove, unclear
     def scan_for_person(self) -> Detection | None:
         """
         Direct spatial check: confirms if the person is within sensor range 

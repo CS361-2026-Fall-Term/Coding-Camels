@@ -62,8 +62,6 @@ class App(ShowBase):
         self._setup_debug()                # ← after obstacles, so world.obstacles exists
         self._setup_camera_controller()    # ← after debug, so self.debug exists
         self._setup_ui()
-        self._setup_initial_route()
-        self._setup_mission()
         self.taskMgr.add(self.update, "update")
         '''Testing event bus'''
         self.events.emit(MissionStarted(scenario_name="search_mission"))
@@ -92,9 +90,28 @@ class App(ShowBase):
 
     def _setup_world(self):
         self.world = World(
-            self.render, self.loader,
-            (PERSON_X_POSITION, PERSON_Y_POSITION),
+            self.render, self.loader
         )
+        """Initialize mission. Called once at startup."""
+        self.probability_map = ProbabilityMap(
+            terrain=self.world.terrain,
+            last_known_coords=(0.0, 0.0)
+        )
+        # Initialize and draw grid visualizer on terrain
+        self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
+
+        # Place person based on the probability grid
+        person_x, person_y = self.probability_map.sample_person_position()
+        self.world.initialize_person((person_x, person_y))
+        print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
+
+        # Track current cell being searched
+        self.current_cell = None
+        self.sweep_waypoints_remaining_for_cell = 0
+
+        # self._enqueue_next_cell_sweep()
+        # self.droneCamera.lookAt(self.drone.node)
+
 
     def _setup_minimap(self):
         self.minimap = Minimap(self)
@@ -195,9 +212,7 @@ class App(ShowBase):
                 )
         self.waypoint_markers = WaypointMarkers(self.render, self.loader)
 
-    def _setup_initial_route(self):
-    # We initialize probability map here or in _setup_mission so it's available
-        pass
+
 
 
     # ------------------------------------------------------------------
@@ -238,29 +253,7 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     # Mission-facing state
     # ------------------------------------------------------------------
-    def _setup_mission(self):
-        """Initialize mission. Called once at startup."""
-        self.probability_map = ProbabilityMap(
-            terrain=self.world.terrain,
-            last_known_coords=(0.0, 0.0)
-        )
-        # Initialize and draw grid visualizer on terrain
-        self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
-
-        # Place person based on the probability grid
-        person_x, person_y = self.probability_map.sample_person_position()
-        if hasattr(self.world, 'person') and self.world.person:
-            # Reposition person node on terrain
-            z = self.world.terrain.get_z(person_x, person_y) + 5.0
-            self.world.person.node.setPos(person_x, person_y, z)
-        print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
-
-        # Track current cell being searched
-        self.current_cell = None
-        self.sweep_waypoints_remaining_for_cell = 0
-
-        self._enqueue_next_cell_sweep()
-        self.droneCamera.lookAt(self.drone.node)
+    
 
     def _enqueue_next_cell_sweep(self):
         """Finds the highest probability cell, generates its sweep waypoints, enqueues them, and sets up cell tracking."""
