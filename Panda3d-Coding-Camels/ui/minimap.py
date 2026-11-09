@@ -1,7 +1,7 @@
 from panda3d.core import WindowProperties, OrthographicLens
 
 class Minimap:
-    def __init__(self, base):
+    def __init__(self, base, terrain=None):
         self.base = base
 
         properties = WindowProperties()
@@ -16,8 +16,17 @@ class Minimap:
 
         self.camera = base.camList[-1]
         self.camera.reparentTo(base.render)
-        self.camera.setPos(0, 0, 2000)
-        self.camera.lookAt(base.render, 0, 0, 0)
+        self.lens = OrthographicLens()
+        # Keep X/Y scale consistent for terrain and overlay even when the OBJ
+        # contains steep elevation changes or a few missing edge samples.
+        self.lens.setFilmSize(1500, 1125)
+        self.lens.setNearFar(1, 10000)
+        self.camera.node().setLens(self.lens)
+        center_z = 0.0
+        if terrain is not None:
+            center_z = (terrain._bounds_min.z + terrain._bounds_max.z) / 2.0
+        self.camera.setPos(0, 0, center_z + 2500)
+        self.camera.lookAt(base.render, 0, 0, center_z)
 
     def set_position(self, x, y, z):
         self.camera.setPos(x, y, z)

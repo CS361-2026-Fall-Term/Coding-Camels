@@ -126,6 +126,9 @@ class LidarController:
     # ------------------------------------------------------------------
 
     def get_object_bounds(self, obstacle):
+        if obstacle.hasPythonTag("lidar_bounds"):
+            minimum, maximum = obstacle.getPythonTag("lidar_bounds")
+            return Point3(minimum), Point3(maximum)
         return get_object_bounds(self.app.render, obstacle)
 
     # ------------------------------------------------------------------
@@ -301,7 +304,7 @@ class LidarController:
     @property
     def last_scan_had_obstacle(self):
         """True if the most recent LIDAR scan detected any obstacle."""
-        return any(d.object_type == "obstacle" for d in self.last_detections)
+        return any(d.object_type in ("obstacle", "building") for d in self.last_detections)
 
     def get_distance(self, detection):
         return detection.distance
