@@ -1,7 +1,7 @@
 from __future__ import annotations
 from panda3d.core import (
     Point3, Vec3, NodePath, BitMask32,
-    CollisionBox, CollisionNode, CollisionSegment,
+    CollisionNode, CollisionSegment,
     CollisionTraverser, CollisionHandlerQueue,
 )
 from dataclasses import dataclass, field
@@ -45,11 +45,10 @@ class LidarController:
         self.height_offsets = (-self.height / 2, 0, self.height / 2)
 
         self.last_detections: list[Detection] = []
+        self.last_scan_direction = Vec3(0, 1, 0)   # default: drone forward
 
         # LIDAR does not need to scan every rendered frame.
         self.scan_interval = 0.10
-        self.person_scan_interval = 0.10
-        self.person_scan_elapsed = self.person_scan_interval
 
         # Manual movement is stopped when an obstacle is this close.
         # This allows the user to keep rotating while translation is blocked.
@@ -87,13 +86,6 @@ class LidarController:
         self.navigation.sensing = self
         self.navigation.planner = self.planner
 
-        self.person_model = None
-        self.person_bounds = None
-        world = getattr(self.app, "world", None)
-        if world is not None and world.person is not None:
-            self.person_model = world.person.node
-            self.person_bounds = self.get_object_bounds(self.person_model)
-
         # Setup the collision segments used to sense objects in the scene.
         # All segments share one CollisionNode and one traverser pass.
         self.collision_traverser = CollisionTraverser("lidar_traverser")
@@ -113,52 +105,6 @@ class LidarController:
         self.collision_segment_np = self.app.render.attachNewNode(self.collision_node)
         self.collision_traverser.addCollider(self.collision_segment_np, self.collision_queue)
 
-        self.person_broadphase_traverser = CollisionTraverser(
-            "person_broadphase_traverser"
-        )
-        self.person_broadphase_queue = CollisionHandlerQueue()
-        self.person_broadphase_node = CollisionNode("person_cone_broadphase")
-        self.person_broadphase_node.setFromCollideMask(PERSON_DETECTOR_MASK)
-        self.person_broadphase_node.setIntoCollideMask(BitMask32.allOff())
-        self.person_broadphase_box = CollisionBox(
-            Point3(0, self.range / 2, 0),
-            self.range * math.tan(math.radians(20.0)),
-            self.range / 2,
-            self.range * math.tan(math.radians(20.0))
-        )
-        self.person_broadphase_node.addSolid(self.person_broadphase_box)
-        self.person_broadphase_np = self.app.render.attachNewNode(
-            self.person_broadphase_node
-        )
-        self.person_broadphase_traverser.addCollider(
-            self.person_broadphase_np,
-            self.person_broadphase_queue
-        )
-
-        self.person_los_traverser = CollisionTraverser("person_los_traverser")
-        self.person_los_queue = CollisionHandlerQueue()
-        self.person_los_node = CollisionNode("person_los_segment")
-        self.person_los_node.setFromCollideMask(LIDAR_COLLISION_MASK)
-        self.person_los_node.setIntoCollideMask(BitMask32.allOff())
-        self.person_los_segment = CollisionSegment(
-            Point3(0, 0, 0),
-            Point3(0, 0, 1)
-        )
-        self.person_los_node.addSolid(self.person_los_segment)
-        self.person_los_np = self.app.render.attachNewNode(self.person_los_node)
-        self.person_los_traverser.addCollider(
-            self.person_los_np,
-            self.person_los_queue
-        )
-
-        # LIDAR visualization
-        # The visual is constructed and injected by the composition root (main.py).
-        # Sensing has no visual of its own — it produces Detection data. This field
-        # is populated by main.py so update_visual/update_heading_visual can call it
-        # when present, and safely no-op when the sim runs headless.
-        self.lidar_visual = None
-        self.person_cone_visual = None
-
     @property
     def avoidance_active(self):
         """Backward-compat property for main.py; delegates to the planner."""
@@ -175,22 +121,6 @@ class LidarController:
     @property
     def route_index(self):
         return self.navigation.route_index
-
-    def update_visual(self, pos, direction, obstacle_detected):
-        if self.lidar_visual is None:
-            return
-        self.lidar_visual.update(pos, direction, obstacle_detected)
-        self.lidar_visual.visual_elapsed = 0.0
-
-    def update_heading_visual(self, dt, obstacle_detected=False, target=None):
-        if self.lidar_visual is None:
-            return
-        drone_pos = Point3(self.app.drone.node.getPos(self.app.render))
-        drone_forward = self.app.drone.get_forward_direction()
-        self.lidar_visual.update_from_drone(
-            dt, drone_pos, drone_forward, obstacle_detected, target
-        )
-
 
     # ------------------------------------------------------------------
     # OBJECT BOUNDS AND GEOMETRY
@@ -236,14 +166,14 @@ class LidarController:
         return segments
 
     def get_detected_objects(self, waypoints):
-        """
-        Detect tagged objects intersecting the upcoming trajectory.
-
-        Multiple CollisionSegments are stored in one CollisionNode. All segments
-        are updated before the traverser runs, so each trajectory segment
-        only requires one collision traversal.
-        """
         segments = self.get_upcoming_segments(waypoints)
+        # Persist direction of the first segment for the corridor visual.
+        if segments:
+            start, end, _ = segments[0]
+            d = end - start
+            if d.length() > 0.001:
+                self.last_scan_direction = d.normalized()
+
         detections = []
         for start, end, path_distance in segments:
             direction = end - start
@@ -321,7 +251,6 @@ class LidarController:
                 hit_distance = (hit_position - ray_origin).length()
 
                 # Keep the reported hit within this trajectory segment.
-                # The CollisionSegment is finite; this is an extra safety check.
                 if hit_distance > segment_length:
                     continue
 
@@ -366,8 +295,14 @@ class LidarController:
                         distance_is_estimated=existing_detection.distance_is_estimated,
                     )
 
-        detections.sort(key=self.get_distance) # sorts detections by distance in ascending order
+        detections.sort(key=self.get_distance)
+        self.last_detections = detections
         return detections
+
+    @property
+    def last_scan_had_obstacle(self):
+        """True if the most recent LIDAR scan detected any obstacle."""
+        return any(d.object_type == "obstacle" for d in self.last_detections)
 
     def get_distance(self, detection):
         return detection.distance
@@ -499,13 +434,12 @@ class LidarController:
 
         # The visual corridor follows yaw; collision segments follow movement.
         facing_direction = self.app.drone.get_forward_direction()
-        self.update_visual(drone_pos, Vec3(facing_direction), len(obstacle_detections) > 0)
         return obstacle_detections
 
     def update(self, dt, destination):
-        """Run person detection, then delegate navigation to NavigationController."""
-        self.last_detections = []
-        detection = self.update_person_detector(dt)
-        if detection is not None:
-            self.last_detections.append(detection)
+        """Delegate navigation to NavigationController.
+
+        Person detection has moved to sensing/camera_sensor.py. This method
+        is now purely the navigation entry point.
+        """
         self.navigation.tick(dt, destination)

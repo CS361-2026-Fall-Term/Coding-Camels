@@ -1,45 +1,67 @@
-"""Waypoint coordinate entry: text field + confirm button."""
-from direct.gui.DirectGui import DirectEntry, DirectButton
+"""Waypoint coordinate entry: framed text field + confirm button, bottom-right."""
+from direct.gui.DirectGui import DirectEntry, DirectButton, DirectFrame
 
 
 class WaypointEntry:
-    """A DirectEntry + DirectButton for enqueueing a waypoint.
+    """Bottom-right coordinate entry widget.
 
-    Parses "x,y,z" text, then calls `on_submit(x, y, z)`. The callback does
-    the semantic work (terrain snapping, enqueue, HUD update, marker refresh).
-    The widget only captures and validates input.
+    Wrapped in a DirectFrame so it reads as one unit (matching the HUD's
+    panel style) and never overlaps the top-left instructions panel.
     """
 
-    def __init__(self, base, task_mgr, on_submit):
+    def __init__(self, base, task_mgr, on_submit, on_agl_change, on_error = None):
         self.task_mgr = task_mgr
         self.on_submit = on_submit
+        self.on_agl_change = on_agl_change
+        self.on_error = on_error if on_error is not None else print
 
+        self._frame = DirectFrame(
+            frameColor=(0, 0, 0, 0.65),
+            frameSize=(-0.72, 0, 0, 0.28),
+            pos=(-0.02, 0, 0.02),
+            parent=base.a2dBottomRight,
+        )
+
+        # Row 1: waypoint entry (x, y)
         self.entry = DirectEntry(
-            scale=0.07,
-            initialText="0,0,0",
-            numLines=1,
-            parent=base.a2dTopLeft,
-            command=self._submit,
+            scale=0.06, initialText="0,0", numLines=1, width=6,
+            parent=self._frame, command=self._submit,
         )
-        self.entry.setPos(0.08, -0.12, -0.4)
-
+        self.entry.setPos(-0.68, 0, 0.19)
         self.button = DirectButton(
-            text=("Confirm",),
-            scale=0.05,
-            parent=base.a2dTopLeft,
-            pos=(0.9, -0.12, -0.4),
+            text=("Confirm",), scale=0.05,
+            parent=self._frame, pos=(-0.12, 0, 0.18),
             command=self._submit,
         )
+
+        # Row 2: AGL entry
+        self.agl_entry = DirectEntry(
+            scale=0.06, initialText="30", numLines=1, width=4,
+            parent=self._frame, command=self._submit_agl,
+        )
+        self.agl_entry.setPos(-0.68, 0, 0.07)
+        self.agl_button = DirectButton(
+            text=("Set AGL",), scale=0.05,
+            parent=self._frame, pos=(-0.12, 0, 0.06),
+            command=self._submit_agl,
+        )
+
+    def _submit_agl(self, text=None):
+        if text is None:
+            text = self.agl_entry.get()
+        self.agl_entry["focus"] = 0
+        try:
+            value = float(text.strip())
+            self.on_agl_change(value)
+        except ValueError as e:
+            self.on_error(f"Invalid AGL: {e}")
 
     def _submit(self, text=None):
-        """Called by either the button (text=None) or the entry (text=<value>)."""
         entered_with_keyboard = text is not None
         if text is None:
             text = self.entry.get()
         self.entry["focus"] = 0
         if entered_with_keyboard:
-            # DirectEntry reclaims focus on the same event that fired command.
-            # Release it again after that event completes so WASD keeps working.
             self.task_mgr.remove("release_destination_entry_focus")
             self.task_mgr.doMethodLater(
                 0.01,
@@ -48,13 +70,13 @@ class WaypointEntry:
             )
         try:
             coords = [float(x.strip()) for x in text.split(",")]
-            if len(coords) != 3:
-                print("Please enter exactly three coordinates.")
+            if len(coords) != 2:
+                self.on_error("Invalid coordinates. Enter x,y.")
                 return
-            x, y, z = coords
-            self.on_submit(x, y, z)
+            x, y = coords
+            self.on_submit(x, y)
         except ValueError as e:
-            print(f"Invalid input: {e}")
+            self.on_error(f"Invalid input: {e}")
 
     def _release_focus(self, task):
         self.entry["focus"] = 0

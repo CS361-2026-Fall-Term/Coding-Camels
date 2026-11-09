@@ -7,20 +7,24 @@ assignees: ''
 
 ---
 
-### Description
+## Description
+### Overview
 
+### Purpose
 
-### Tasks
+### Expected Outcome
+
+## Tasks
 - [ ] Item1
 - [ ] Item2
 - [ ] Item3
 
-### Acceptance Criteria
--
--
--
+## Acceptance Criteria
+- [ ] Criterion1
+- [ ] Criterion2
+- [ ] Criterion3
 
-### Definition of Done
+## Definition of Done
 - All Acceptance Criteria have been satisfied
 - The implementation is up to date with the main branch (at the time of a PR)
 - Relevant tests (to ensure the feature works) have been enacted and passed
@@ -30,6 +34,6 @@ assignees: ''
 - Functions/complicated code have comments to explain the code's function
 - PR is approved by a Code Manager
 
-### Additional Information
+## Additional Information
 
 **Further Refinement?**

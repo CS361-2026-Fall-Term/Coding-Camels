@@ -13,7 +13,22 @@ class Drone:
     HEADING_BAR_LENGTH = 8.0
     HEADING_BAR_RADIUS = 0.15  # how far forward of the model's origin the bar starts
 
-    def __init__(self, parent, STARTING_POSITION, scale):
+    def __init__(
+            self,
+            parent,
+            STARTING_POSITION,
+            scale,
+            move_speed=None,
+            altitude_speed=None,
+            yaw_speed=None,
+            ):
+        if move_speed is not None:
+            self.MOVE_SPEED = move_speed
+        if altitude_speed is not None:
+            self.ALTITUDE_SPEED = altitude_speed
+        if yaw_speed is not None:
+            self.YAW_SPEED = yaw_speed
+
         self.node = base.loader.load_model("assets/sphere.obj")
         self.node.reparent_to(parent)
         self.SCALE = scale
@@ -45,7 +60,7 @@ class Drone:
         # Waypoint queue: FIFO list of Point3 targets.
         self.waypoints: list[Point3] = []
         # Distance (world units) at which a waypoint is considered reached.
-        self.WAYPOINT_THRESHOLD = 0.5
+        self.WAYPOINT_THRESHOLD = 2.0
 
     def get_speed(self):
         return self.MOVE_SPEED
@@ -258,15 +273,6 @@ class Drone:
         current_pos = self.position
         self.node.set_pos(current_pos + Vec3(movement))
 
-    def update(self, dt, DESTINATION_POSITION=None, SPEED=MOVE_SPEED):
-        """Update heading, then move only after autonomous alignment."""
-        is_aligned = self.update_heading(dt, DESTINATION_POSITION)
-        if not is_aligned:
-            return Vec3(0, 0, 0)
-
-        movement = self.get_movement_delta(dt, DESTINATION_POSITION, SPEED)
-        self.apply_movement(movement)
-        return movement
 
     @property
     def position(self):
