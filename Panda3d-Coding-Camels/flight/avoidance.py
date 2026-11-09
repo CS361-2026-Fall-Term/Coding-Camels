@@ -308,24 +308,40 @@ class AvoidancePlanner:
         return True
 
     def create_above_avoidance_path(self, start, goal, obstacle_detections):
-        half_x, half_y, half_z = self.get_drone_half_dimensions()
-        highest_obstacle = start.z
-        for detection in obstacle_detections:
-            obstacle_max = detection.bounds[1]
-            if obstacle_max.z > highest_obstacle:
-                highest_obstacle = obstacle_max.z
-        above_height = (
-            highest_obstacle + half_z + self.clearance_margin + self.path_corner_offset
+        """Create a path that safely flies above detected obstacles."""
+        if not obstacle_detections:
+            return []
+    
+        _, _, half_z = self.get_drone_half_dimensions()
+    
+        highest_obstacle = max(
+            detection.bounds[1].z
+            for detection in obstacle_detections
         )
+    
+        minimum_center_z = max(start.z, goal.z)
+    
+        above_height = calculate_overflight_height(
+            obstacle_top_z=highest_obstacle,
+            drone_half_height=half_z,
+            clearance_margin=self.clearance_margin,
+            path_corner_offset=self.path_corner_offset,
+            minimum_center_z=minimum_center_z,
+        )
+    
         path = [
             Point3(start.x, start.y, above_height),
             Point3(goal.x, goal.y, above_height),
             Point3(goal),
         ]
+    
         full_path = [Point3(start)] + path
+    
         if self.path_is_clear_3d(full_path, obstacle_detections):
             return path
+    
         return []
+
 
     def create_local_avoidance_path(self, start, target, rectangles, detection):
         direction = Point3(target) - Point3(start)
