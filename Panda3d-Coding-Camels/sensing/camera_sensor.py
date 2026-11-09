@@ -109,6 +109,10 @@ class CameraSensor:
         """Called by the controller each frame based on arrow-key state."""
         self._is_aiming = aiming
 
+    @property
+    def auto_aim_enabled(self):
+        return self._auto_aim_enabled
+
     def set_auto_aim(self, enabled):
         """Enable/disable automatic drift-back to default when not actively aiming."""
         self._auto_aim_enabled = enabled
