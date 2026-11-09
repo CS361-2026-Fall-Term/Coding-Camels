@@ -12,7 +12,7 @@ from app.config import (
     CAMERA_OFFSET,
     STARTING_POSITION,
     DRONE_SCALE,
-    WAYPOINT_OFFSET,
+    TERRAIN_CLEARANCE,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
 )
@@ -141,7 +141,7 @@ class App(ShowBase):
             base=self,
             drone=self.drone,
             get_terrain_z=self.world.terrain.get_z,
-            terrain_clearance=WAYPOINT_OFFSET,
+            terrain_clearance=TERRAIN_CLEARANCE,
         )
         self.waypoint_entry = WaypointEntry(
             base=self,
@@ -191,7 +191,7 @@ class App(ShowBase):
             return
 
         self.current_cell = (r, c)
-        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(r, c, self.world.terrain, WAYPOINT_OFFSET)
+        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(r, c, self.world.terrain, TERRAIN_CLEARANCE)
         self.sweep_waypoints_remaining_for_cell = len(sweep_waypoints)
         
         print(f"[Mission] Routing drone to search highest probability cell ({r}, {c}) with {len(sweep_waypoints)} sweep waypoints.")
@@ -223,7 +223,7 @@ class App(ShowBase):
         ]
         for x, y in route:
             self.drone.enqueue_waypoint(
-                self.world.terrain.snapped_waypoint(x, y, WAYPOINT_OFFSET)
+                self.world.terrain.snapped_waypoint(x, y, TERRAIN_CLEARANCE)
             )
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
@@ -231,7 +231,7 @@ class App(ShowBase):
     def _on_waypoint_submitted(self, x, y, z):
         """Handle a validated waypoint submission from WaypointEntry."""
         waypoint = self.world.terrain.snapped_waypoint(
-            x, y, z if z > 0 else WAYPOINT_OFFSET
+            x, y, z if z > 0 else TERRAIN_CLEARANCE
         )
         self.drone.enqueue_waypoint(waypoint)
         self.drone_is_done = False

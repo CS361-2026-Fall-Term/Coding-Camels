@@ -18,7 +18,7 @@ class World:
         self.terrain = Terrain(render, loader)
         self.person = MissingPerson(
             render, loader, self.terrain.get_z,
-            person_xy[0], person_xy[1],
+           person_xy[0], person_xy[1],
         )
         self.obstacles = None
 

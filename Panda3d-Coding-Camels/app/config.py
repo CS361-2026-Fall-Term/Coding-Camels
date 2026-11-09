@@ -17,7 +17,7 @@ DRONE_SCALE = 0.5
 # ----------------------------------------------------------------------
 # World units above terrain that every snapped waypoint flies at.
 # See world/terrain.py::Terrain.snapped_waypoint.
-WAYPOINT_OFFSET = 10.0  # World units above terrain that every snapped waypoint flies at.
+TERRAIN_CLEARANCE = 10.0  # World units above terrain that every snapped waypoint flies at.
 CELL_SWEEP_WAYPOINTS_COUNT = 5  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
 SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (meters)
 

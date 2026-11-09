@@ -4,7 +4,6 @@ from app.config import (
     TERRAIN_SCALE,
     TERRAIN_WIDTH,
     CELL_SWEEP_WAYPOINTS_COUNT,
-    WAYPOINT_OFFSET,
 )
 
 

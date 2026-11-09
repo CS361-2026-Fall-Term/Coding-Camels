@@ -34,7 +34,7 @@ class MissingPerson:
 
         add_lidar_collision_box(self.node)
 
-        print(f"THE PERSON MODEL IS AT LOCATION: {x}, {y}, {self.z}")
+        print(f"THE PERSON MODEL IS AT LOCATION: {x}, {y}, {self.z} THIS WILL BE ALTERED BY PROBABILITY MAP")
 
     @property
     def position(self):
