@@ -1,78 +1,225 @@
-"""On-screen HUD: instructions, status, destination, queue, person-found banner."""
+"""HUD: instructions panel, event log, and drone state label.
+
+Two DirectFrames (mirroring the demo):
+    instructions  — top-left, static key reference + live status lines
+    log           — bottom-left, scrolling event feed (max LOG_MAX_LINES)
+
+Plus:
+    person_found_label  — centered banner, appears on first person detection
+    drone_label         — floating label above the drone, shows AUTO/MANUAL/PAUSED
+                          plus position. Hidden unless debug visuals are on.
+"""
+from collections import deque
+
+from direct.gui.DirectGui import DirectFrame
 from direct.gui.OnscreenText import OnscreenText
-from panda3d.core import TextNode, Vec3, Point3
+from panda3d.core import TextNode, Vec3
 
 
 class HUD:
-    """All operator-facing on-screen text.
+    LOG_MAX_LINES = 16
+    DRONE_LABEL_OFFSET = Vec3(0, 0, 2)
 
-    Reads `drone.position` and `drone.vertical_state` each tick (polling).
-    Receives `detections` from `main.update` (so it doesn't depend on lidar).
-    Formats waypoints via the injected `get_terrain_z` callback.
-
-    Not event-driven yet — that's the mission layer. For now it polls and
-    receives arguments, matching the rest of the pre-mission architecture.
-    """
-
-    def __init__(self, base, drone, get_terrain_z, terrain_clearance):
+    def __init__(self, base, drone, get_terrain_z, terrain_clearance, drone_bottom_offset=0.0):
         self.base = base
         self.drone = drone
         self.get_terrain_z = get_terrain_z
         self.terrain_clearance = terrain_clearance
+        self.drone_bottom_offset = drone_bottom_offset
 
-        self.inst1 = OnscreenText(
-            text="[Space]: Raise Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.06 - 0.04), align=TextNode.ALeft,
-        )
-        self.inst2 = OnscreenText(
-            text="[Control]: Lower Altitude", style=1, fg=(1, 1, 1, 1), scale=.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.12 - 0.04), align=TextNode.ALeft,
-        )
-        self.inst3 = OnscreenText(
-            text="[Mouse]: Panning and Zooming", style=1, fg=(1, 1, 1, 1), scale=.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.18 - 0.04), align=TextNode.ALeft,
-        )
-        self.status_label = OnscreenText(
-            text="", style=1, fg=(1, 1, 1, 1), scale=.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.28), align=TextNode.ALeft,
-        )
-        self.destination_label = OnscreenText(
-            text="Destination: --", style=1, fg=(1, 1, 1, 1), scale=.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.44 - 0.04), align=TextNode.ALeft,
-        )
-        self.queue_label = OnscreenText(
-            text="Queue: []", style=1, fg=(1, 1, 1, 1), scale=.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.50 - 0.04), align=TextNode.ALeft,
-        )
-        self.inst5 = OnscreenText(
-            text=f"Waypoints: +{terrain_clearance:.0f} AGL",
-            style=1, fg=(1, 1, 1, 1), scale=.05,
-            shadow=(0, 0, 0, 1), parent=base.a2dTopLeft,
-            pos=(0.08, -0.56 - 0.04), align=TextNode.ALeft,
-        )
-        self.person_found_label = OnscreenText(
-            text="", style=1, fg=(0.2, 1, 0.2, 1), scale=0.12,
-            shadow=(0, 0, 0, 1), parent=base.aspect2d,
-            pos=(0, 0), align=TextNode.ACenter,
-        )
-
-        self.drone_label = DroneLabel(base.render, drone.node)
         self._persons_seen = set()
+        self._log_lines = deque(maxlen=self.LOG_MAX_LINES)
+        self._debug_enabled = False
+        self._navigation_paused = False
+
+        self._build_instructions_panel()
+        self._build_log_panel()
+        self._build_person_found_label()
+        self._build_drone_label()
 
     # ------------------------------------------------------------------
-    # UPDATE (called from main.update each frame)
+    # CONSTRUCTION
+    # ------------------------------------------------------------------
+
+    def _build_instructions_panel(self):
+        self._instructions_frame = DirectFrame(
+            frameColor=(0, 0, 0, 0.65),
+            frameSize=(0, 0.55, -1.30, 0),      # was -1.15
+            pos=(0.02, 0, -0.02),
+            parent=self.base.a2dTopLeft,
+        )
+
+        instructions_text = (
+            "W / S      Forward / Backward\n"
+            "A / D      Strafe Left / Right\n"
+            "Space      Ascend\n"
+            "Ctrl       Descend\n"
+            "Q / E      Rotate Drone\n"
+            "Arrows     Sensor Aim\n"
+            "- / =      Sensor Zoom\n"
+            "(Scroll)   Sensor Zoom\n"
+            "V          Toggle View\n"
+            "T          Pause Navigation\n"
+            "C          Toggle Debug\n"
+            "Escape     Quit"
+        )
+        OnscreenText(
+            text=instructions_text,
+            parent=self._instructions_frame,
+            pos=(0.03, -0.05),
+            scale=0.04,
+            fg=(1, 1, 1, 1),
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=False,
+        )
+
+        # Live status block below the key reference
+        self._status_label = OnscreenText(
+            text="",
+            parent=self._instructions_frame,
+            pos=(0.03, -0.83),
+            scale=0.04,
+            fg=(0.8, 1.0, 0.8, 1.0),
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
+        self._agl_label = OnscreenText(  # ← new
+           text="",                     # populated by set_drone_agl
+           parent=self._instructions_frame,
+           pos=(0.03, -0.90),
+           scale=0.04,
+           fg=(0.8, 0.8, 1.0, 1.0),     # distinct color from status
+           shadow=(0, 0, 0, 0.8),
+           shadowOffset=(0.0015, 0.0015),
+           align=TextNode.ALeft,
+           mayChange=True,
+       )
+        self._destination_label = OnscreenText(
+            text="Destination: --",
+            parent=self._instructions_frame,
+            pos=(0.03, -0.97),
+            scale=0.04,
+            fg=(1, 1, 1, 1),
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
+        self._queue_label = OnscreenText(
+            text="Queue: []",
+            parent=self._instructions_frame,
+            pos=(0.03, -1.04),
+            scale=0.04,
+            fg=(1, 1, 1, 1),
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
+
+    def _build_log_panel(self):
+        self._log_frame = DirectFrame(
+            frameColor=(0, 0, 0, 0.65),
+            frameSize=(0, 0.72, 0, 0.74),
+            pos=(0.02, 0, 0.02),
+            parent=self.base.a2dBottomLeft,
+        )
+        self._log_label = OnscreenText(
+            text="",
+            parent=self._log_frame,
+            pos=(0.03, 0.70),
+            scale=0.035,
+            fg=(1, 1, 1, 1),
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
+
+    def _build_person_found_label(self):
+        self._person_found_label = OnscreenText(
+            text="",
+            parent=self.base.aspect2d,
+            pos=(0, 0),
+            scale=0.12,
+            fg=(0.2, 1, 0.2, 1),
+            shadow=(0, 0, 0, 1),
+            align=TextNode.ACenter,
+            mayChange=True,
+        )
+
+    def _build_drone_label(self):
+        self._drone_label_node = TextNode("drone-label")
+        self._drone_label_node.setText("")
+        self._drone_label_node.setAlign(TextNode.ACenter)
+        self._drone_label_node.setTextColor(1, 1, 1, 1)
+        self._drone_label_np = self.base.render.attachNewNode(self._drone_label_node)
+        self._drone_label_np.setScale(1)
+        self._drone_label_np.setBillboardPointEye()
+        self._drone_label_np.setLightOff()
+        self._drone_label_np.setBin("fixed", 100)
+        self._drone_label_np.setDepthTest(False)
+        self._drone_label_np.hide()
+
+    # ------------------------------------------------------------------
+    # PUBLIC API
+    # ------------------------------------------------------------------
+
+    def log(self, message):
+        """Append message lines to the scroll feed. '>' prefixes the first line."""
+        lines = message.split("\n")
+        if lines:
+            lines[0] = "> " + lines[0]
+        for line in lines:
+            self._log_lines.append(line)
+        self._log_lines.append("")
+        self._log_label.setText("\n".join(self._log_lines))
+
+    def set_navigation_paused(self, paused):
+        self._navigation_paused = paused
+
+    def set_debug_enabled(self, enabled):
+        self._debug_enabled = enabled
+
+    def set_drone_agl(self, value):
+        self._agl_label.setText(f"Target AGL: {value:.1f}")
+
+    def set_destination(self, wp):
+        if wp is None:
+            self._destination_label.setText("Destination: (queue empty)")
+        else:
+            self._destination_label.setText(
+                f"Destination: {self._format_waypoint(wp)}"
+            )
+
+    def set_queue(self, waypoints):
+        if not waypoints:
+            self._queue_label.setText("Queue: []")
+            return
+
+        max_shown = 3
+        shown = waypoints[:max_shown]
+        lines = [f"Queue ({len(waypoints)}):"]
+        for i, wp in enumerate(shown, 1):
+            lines.append(f"  {i}. {self._format_waypoint_short(wp)}")
+        if len(waypoints) > max_shown:
+            lines.append(f"  + {len(waypoints) - max_shown} more")
+        self._queue_label.setText("\n".join(lines))
+
+    def _format_waypoint_short(self, wp):
+        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
+        return f"({wp.x:.0f},{wp.y:.0f},+{clearance:.0f})"
+
+    # ------------------------------------------------------------------
+    # PER-FRAME
     # ------------------------------------------------------------------
 
     def tick(self, dt, detections):
-        """Refresh continuous labels and react to new person detections."""
-        self.drone_label.update(self._format_waypoint(self.drone.position))
-        self.status_label.setText(self.drone.vertical_state)
+        self._status_label.setText(self.drone.vertical_state)
 
         for det in detections:
             if det.object_type != "person":
@@ -81,58 +228,39 @@ class HUD:
             if key in self._persons_seen:
                 continue
             self._persons_seen.add(key)
-            print("LIDAR: Missing person detected.")
-            print(f"  Position: {det.position}")
-            self.person_found_label.setText("PERSON FOUND!")
+            self._person_found_label.setText("PERSON FOUND!")
+            self.log(f"Person detected at {self._format_position(det.position)}")
 
-    # ------------------------------------------------------------------
-    # SETTERS (called from main when queue changes)
-    # ------------------------------------------------------------------
+        self._update_drone_label()
 
-    def set_destination(self, wp):
-        if wp is None:
-            self.destination_label.setText("Destination: (queue empty)")
+    def _update_drone_label(self):
+        if not self._debug_enabled:
+            self._drone_label_np.hide()
+            return
+
+        pos = self.drone.position
+        self._drone_label_np.setPos(pos + self.DRONE_LABEL_OFFSET)
+
+        if self._navigation_paused:
+            mode = "PAUSED"
+        elif any(self.drone._keys.values()):
+            mode = "MANUAL"
         else:
-            self.destination_label.setText(
-                f"Destination: {self._format_waypoint(wp)}"
-            )
+            mode = "AUTO"
 
-    def set_queue(self, waypoints):
-        formatted = [self._format_waypoint(p) for p in waypoints]
-        self.queue_label.setText("Queue: [" + ", ".join(formatted) + "]")
+        agl = pos.z + self.drone_bottom_offset - self.get_terrain_z(pos.x, pos.y)
+        self._drone_label_node.setText(
+            f"[{mode}]  ({pos.x:.1f}, {pos.y:.1f})  AGL {agl:.1f}"
+        )
+        self._drone_label_np.show()
 
     # ------------------------------------------------------------------
     # FORMATTING
     # ------------------------------------------------------------------
 
     def _format_waypoint(self, wp):
-        """Show (x, y) plus clearance above terrain instead of world z."""
         clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
         return f"({wp.x:.1f}, {wp.y:.1f}, +{clearance:.1f})"
 
-
-class DroneLabel:
-    """Floating position label that follows a node and faces the camera."""
-
-    OFFSET = Vec3(0, 0, 2)
-
-    def __init__(self, parent, target):
-        self.target = target
-        self._last_text = None
-        self.node = TextNode("drone-label")
-        self.node.setText("")
-        self.node.setAlign(TextNode.ACenter)
-        self.node.setTextColor(1, 1, 1, 1)
-        self.np = parent.attach_new_node(self.node)
-        self.np.setScale(0.75)
-        self.np.setBillboardPointEye()
-        self.np.setLightOff()
-        self.np.setBin("fixed", 100)
-        self.np.setDepthTest(False)
-
-    def update(self, text):
-        p = self.target.get_pos()
-        self.np.set_pos(p + self.OFFSET)
-        if text != self._last_text:
-            self.node.setText(text)
-            self._last_text = text
+    def _format_position(self, pos):
+        return f"({pos.x:.1f}, {pos.y:.1f}, {pos.z:.1f})"

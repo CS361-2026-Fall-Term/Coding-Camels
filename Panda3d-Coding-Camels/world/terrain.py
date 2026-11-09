@@ -96,10 +96,10 @@ class Terrain:
         return (x, y, self.get_z(x, y) + clearance)
 
     # ------------------------------------------------------------------
-    # GROUND CLAMP
+    # DRONE HEIGHT CLAMP
     # ------------------------------------------------------------------
 
-    def clamp_drone(self, drone, bottom_offset, footprint_radius):
+    def clamp_drone(self, drone, bottom_offset, footprint_radius, min_agl=0.05):
         """Clamp the drone to terrain XY bounds and above-ground Z.
 
         Called every frame and once after construction. Skips the expensive
@@ -123,6 +123,6 @@ class Terrain:
             self._cached_xy = xy
 
         if self._cached_height is not None:
-            minimum_z = self._cached_height - bottom_offset + 0.05
+            minimum_z = self._cached_height - bottom_offset + min_agl
             if position.z < minimum_z:
                 drone.node.setZ(self.render, minimum_z)

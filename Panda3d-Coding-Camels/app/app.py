@@ -10,20 +10,29 @@ loadPrcFileData("", "model-cache-textures #f")
 
 from app.config import (
     CAMERA_OFFSET,
+    DEFAULT_SENSOR_FOV,
+    FIRST_PERSON_FAR,
+    SENSOR_RETURN_SPEED,
     STARTING_POSITION,
     DRONE_SCALE,
-    TERRAIN_CLEARANCE,
+    DRONE_ALTITUDE_SPEED,
+    DRONE_MOVE_SPEED,
+    DRONE_YAW_SPEED,
+    WAYPOINT_REACHED_RADIUS,
+    DEFAULT_DRONE_AGL,
+    DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
 )
-from app.events import EventBus, MissionStarted
+from app.events import EventBus, MissionStarted, PersonDetected
+from debug.controller import DebugController
 from flight.drone import Drone
 from mission.mission_log import MissionLog
+from sensing.camera_sensor import CameraSensor
 from sensing.lidar import LidarController
 from ui.hud import HUD
-from ui.lidar_corridor_visual import LidarCorridorVisual
+from ui.camera_controller import CameraController
 from ui.minimap import Minimap
-from ui.person_cone_visual import PersonConeVisual
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
 from world.world import World
@@ -47,11 +56,12 @@ class App(ShowBase):
         self._setup_drone()
         self._setup_camera()
         self._setup_sensing()
-        self._setup_obstacles()
+        self._setup_obstacles()            # spawns world.obstacles
+        self._setup_debug()                # ← after obstacles, so world.obstacles exists
+        self._setup_camera_controller()    # ← after debug, so self.debug exists
         self._setup_ui()
         self._setup_initial_route()
         self.taskMgr.add(self.update, "update")
-
         '''Testing event bus'''
         self.events.emit(MissionStarted(scenario_name="search_mission"))
 
@@ -62,6 +72,7 @@ class App(ShowBase):
     def _setup_events(self):
         self.events = EventBus()
         self.mission_log = MissionLog(self.events)
+        self._persons_detected: set[int] = set()
 
     def _setup_lights(self):
         ambient = AmbientLight("alight")
@@ -87,9 +98,19 @@ class App(ShowBase):
         self.droneCamera = self.camera
 
     def _setup_drone(self):
-        self.drone = Drone(self.render, STARTING_POSITION, scale=DRONE_SCALE)
+        self.drone = Drone(
+                self.render,
+                STARTING_POSITION,
+                scale=DRONE_SCALE,
+                move_speed=DRONE_MOVE_SPEED,
+                altitude_speed=DRONE_ALTITUDE_SPEED,
+                yaw_speed=DRONE_YAW_SPEED,
+                )
         # TODO: drone_is_done migrates to MissionController once that exists.
+        self.drone.WAYPOINT_THRESHOLD = WAYPOINT_REACHED_RADIUS
         self.drone_is_done = False
+        self.navigation_paused = False
+        self._drone_agl = DEFAULT_DRONE_AGL
 
         # Cache drone bounds for ground clamping.
         lower, upper = self.drone.node.getTightBounds(self.render)
@@ -101,55 +122,115 @@ class App(ShowBase):
 
         # Clamp to terrain before anything else touches the drone.
         self.world.terrain.clamp_drone(
-            self.drone, self.drone_bottom_offset, self.drone_ground_radius
-        )
+                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+                self._drone_agl,
+                )
 
     def _setup_camera(self):
-        self.camLens.set_fov(90)
         self.camLens.set_near_far(0.1, 50000)
         self.disableMouse()
-        self.camera.reparentTo(self.drone.node)
-        self.camera.set_pos(*CAMERA_OFFSET)
-        self.camera.lookAt(self.drone.node)
 
     def _setup_sensing(self):
         self.lidar = LidarController(self, self.drone.get_speed())
-        self.lidar.lidar_visual = LidarCorridorVisual(
-            render=self.render,
-            scan_range=self.lidar.range,
-            width=self.lidar.width,
-            height=self.lidar.height,
-            scan_interval=self.lidar.scan_interval,
+        self.camera_sensor = CameraSensor(
+            self,
+            fov=DEFAULT_SENSOR_FOV,
+            far=FIRST_PERSON_FAR,
+            return_speed=SENSOR_RETURN_SPEED,
         )
-        self.lidar.person_cone_visual = PersonConeVisual(
-            render=self.render,
-            base_range=self.lidar.range,
+
+    def _setup_camera_controller(self):
+        self.camera_controller = CameraController(
+            base=self,
+            drone=self.drone,
+            camera_sensor=self.camera_sensor,
+            chase_offset=CAMERA_OFFSET,
+            debug=self.debug,               # ← new
         )
+
+    def _toggle_debug(self):
+        self.debug.toggle()
+        self.hud.set_debug_enabled(self.debug.enabled)
+
+    def _setup_debug(self):
+        self.debug = DebugController(self.render)
+        for obstacle in self.world.obstacles.obstacles:
+            self.debug.register_object(obstacle)
+        self.debug.register_object(self.world.person.node)
+        self.debug.attach_frustum(
+            rig_np=self.camera_sensor.detection_rig,
+            lens=self.camera_sensor.detection_lens,
+        )
+        self.debug.register_corridor(self.render, self.lidar)    # ← render, not drone.node
+        self.accept("c", self._toggle_debug)
 
     def _setup_obstacles(self):
         self.world.spawn_obstacles(self, self.drone)
         self.world.terrain.clamp_drone(
-            self.drone, self.drone_bottom_offset, self.drone_ground_radius
-        )
+                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+                self._drone_agl,
+                )
 
     def _setup_ui(self):
         self.drone.bind_keys(self)
+        self.accept("t", self._toggle_navigation)
+        self.accept("escape", self.userExit)
         self.hud = HUD(
-            base=self,
-            drone=self.drone,
-            get_terrain_z=self.world.terrain.get_z,
-            terrain_clearance=TERRAIN_CLEARANCE,
-        )
+                base=self,
+                drone=self.drone,
+                get_terrain_z=self.world.terrain.get_z,
+                terrain_clearance=DEFAULT_DRONE_AGL,
+                drone_bottom_offset=self.drone_bottom_offset,   # ← new
+                )
+        self.hud.set_drone_agl(self._drone_agl)          # ← initialize display
         self.waypoint_entry = WaypointEntry(
-            base=self,
-            task_mgr=self.taskMgr,
-            on_submit=self._on_waypoint_submitted,
-        )
+                base=self,
+                task_mgr=self.taskMgr,
+                on_submit=self._on_waypoint_submitted,
+                on_agl_change=self.set_drone_agl,
+                on_error=self._report_operator_error,   # ← new
+                )
         self.waypoint_markers = WaypointMarkers(self.render, self.loader)
 
     def _setup_initial_route(self):
         self._load_initial_route()
         self.droneCamera.lookAt(self.drone.node)
+
+
+    # ------------------------------------------------------------------
+    # Navigation state
+    # ------------------------------------------------------------------
+    
+    def _toggle_navigation(self):
+        self.navigation_paused = not self.navigation_paused
+        self.camera_sensor.set_auto_aim(not self.navigation_paused)    # ← new
+        if self.navigation_paused:
+            if self.lidar.planner.avoidance_active:
+                self.lidar.planner.cancel_avoidance_for_manual()
+            self.hud.log("Navigation paused — auto-aim off")
+        else:
+            self.hud.log("Navigation resumed — auto-aim on")
+        self.hud.set_navigation_paused(self.navigation_paused)
+
+    def set_drone_agl(self, value):
+        self._drone_agl = max(0.0, value)
+        terrain = self.world.terrain
+        clearance = self._center_clearance()
+        for wp in self.drone.waypoints:
+            new_z = terrain.get_z(wp.x, wp.y) + clearance
+            wp.setZ(new_z)
+        self._sync_destination_from_queue()
+        self.waypoint_markers.refresh(self.drone.waypoints)
+        self.hud.set_drone_agl(self._drone_agl)
+        self.hud.log(f"AGL set to {self._drone_agl:.1f}")
+
+    def _center_clearance(self):
+        """Convert body-bottom AGL to drone-center clearance for snapping.
+
+        Waypoints store drone-center positions. The operator's AGL refers to
+        the body's bottom. The gap between center and bottom is -bottom_offset.
+        """
+        return self._drone_agl - self.drone_bottom_offset
 
     # ------------------------------------------------------------------
     # Mission-facing state
@@ -168,28 +249,31 @@ class App(ShowBase):
         self.hud.set_queue(self.drone.waypoints)
 
     def _load_initial_route(self):
-        """Populate the drone's waypoint queue with a starting patrol."""
-        route = [
-            (50, 50), (50, -50), (-50, -50), (-50, 50),
-            (PERSON_X_POSITION, PERSON_Y_POSITION),
-        ]
-        for x, y in route:
+        """Populate the drone's waypoint queue with the default patrol."""
+        for x, y in DEFAULT_ROUTE_XY:
             self.drone.enqueue_waypoint(
-                self.world.terrain.snapped_waypoint(x, y, TERRAIN_CLEARANCE)
+                self.world.terrain.snapped_waypoint(x, y, self._center_clearance())
             )
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
 
-    def _on_waypoint_submitted(self, x, y, z):
-        """Handle a validated waypoint submission from WaypointEntry."""
+    def _on_waypoint_submitted(self, x, y):
         waypoint = self.world.terrain.snapped_waypoint(
-            x, y, z if z > 0 else TERRAIN_CLEARANCE
+            x, y, self._center_clearance()
         )
         self.drone.enqueue_waypoint(waypoint)
         self.drone_is_done = False
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
-        print(f"Enqueued waypoint: {[x, y, z]}. Queue length: {len(self.drone.waypoints)}")
+        self.hud.log(
+            f"Enqueued waypoint ({x:.0f}, {y:.0f}, +{self._drone_agl:.0f} AGL). "
+            f"Queue length {len(self.drone.waypoints)}."
+        )
+
+    def _report_operator_error(self, message):
+        """Route input errors to the operator HUD so they're visible
+        without a console."""
+        self.hud.log(f"Input error: {message}")
 
     # ------------------------------------------------------------------
     # Per frame
@@ -199,10 +283,39 @@ class App(ShowBase):
         dt = globalClock.getDt()
 
         previous_position = self.drone.node.getPos(self.render)
-        self.lidar.update(dt, DESTINATION_POSITION)
-        self.world.terrain.clamp_drone(
-            self.drone, self.drone_bottom_offset, self.drone_ground_radius
+
+        destination = None if self.navigation_paused else DESTINATION_POSITION
+        self.lidar.update(dt, destination)
+        self.camera_controller.update(dt)
+
+        # Corridor visual: position at drone, aim along last scan direction
+        self.debug.update_corridor(
+            drone_pos=self.drone.position,
+            scan_direction=self.lidar.last_scan_direction,
+            obstacle_detected=self.lidar.last_scan_had_obstacle,
         )
+
+        scan = self.camera_sensor.scan(self.world, dt)
+        self.debug.on_scan(scan)
+
+        # Emit PersonDetected once per unique person (matching HUD dedup)
+        for det in scan.detections:
+            if det.object_type != "person":
+                continue
+            key = id(det.object)
+            if key in self._persons_detected:
+                continue
+            self._persons_detected.add(key)
+            self.events.emit(PersonDetected(
+                position=det.position,
+                distance=det.distance,
+                confidence=1.0,   # placeholder until DetectabilityModel exists
+            ))
+
+        self.world.terrain.clamp_drone(
+                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+                self._drone_agl,
+                )
         blocked_obstacle = self.world.constrain_movement(previous_position)
         if blocked_obstacle is not None:
             self.lidar.report_movement_blocked(blocked_obstacle)
@@ -210,7 +323,11 @@ class App(ShowBase):
         is_user_controlling = any(self.drone._keys.values())
 
         popped = False
-        if not is_user_controlling and not self.lidar.avoidance_active:
+        if (
+            not self.navigation_paused
+            and not is_user_controlling
+            and not self.lidar.avoidance_active
+        ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
                 popped = True
@@ -218,13 +335,5 @@ class App(ShowBase):
             self._sync_destination_from_queue()
             self.waypoint_markers.refresh(self.drone.waypoints)
 
-        if (
-            not self.lidar.route_active
-            and not self.lidar.avoidance_active
-            and not is_user_controlling
-        ):
-            if not self.drone.has_waypoints():
-                self.drone_is_done = True
-
-        self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
+        self.hud.tick(dt, scan.detections)
         return task.cont

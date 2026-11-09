@@ -3,7 +3,6 @@ from panda3d.core import (BitMask32, CollisionBox, CollisionNode)
 # LIDAR uses its own collision bit so it does not interfere with the
 # existing terrain-height collision ray in main.py.
 LIDAR_COLLISION_MASK = BitMask32.bit(21)
-PERSON_DETECTOR_MASK = BitMask32.bit(22)
 
 
 def add_lidar_collision_box(node):
@@ -34,10 +33,6 @@ def add_lidar_collision_box(node):
     collision_node = CollisionNode(f"{node.getName()}_lidar_collision")
     collision_node.setFromCollideMask(BitMask32.allOff())
     collision_node.setIntoCollideMask(LIDAR_COLLISION_MASK)
-    if object_type == "person":
-        collision_node.setIntoCollideMask(
-            LIDAR_COLLISION_MASK | PERSON_DETECTOR_MASK
-        )
     collision_node.addSolid(CollisionBox(center, half_x, half_y, half_z))
 
     collision_node_path = node.attachNewNode(collision_node)
