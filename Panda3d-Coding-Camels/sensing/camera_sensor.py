@@ -113,6 +113,15 @@ class CameraSensor:
         """Enable/disable automatic drift-back to default when not actively aiming."""
         self._auto_aim_enabled = enabled
 
+    def align_to_drone_heading(self):
+        """Point the detection rig along the drone heading before translation."""
+        drone = self.app.drone
+        self._aim_yaw = drone.node.getH(self.app.render)
+        self.detection_rig.setPos(self.app.render, drone.position)
+        self.detection_rig.setHpr(
+            self.app.render, self._aim_yaw, self._aim_pitch, 0
+        )
+
     def adjust_aim(self, dyaw_deg, dpitch_deg):
         """Move aim by deltas. Called only while operator presses arrow keys."""
         self._aim_yaw += dyaw_deg

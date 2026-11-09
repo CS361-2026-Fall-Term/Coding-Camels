@@ -75,6 +75,11 @@ class NavigationController:
         render = self.app.render
         is_user_controlling = any(drone._keys.values())
 
+        def align_detection_ray():
+            sensor = getattr(self.app, "camera_sensor", None)
+            if sensor is not None:
+                sensor.align_to_drone_heading()
+
         if is_user_controlling and not self.route_active:
             drone.update_heading(dt)
 
@@ -133,6 +138,7 @@ class NavigationController:
                         break
             else:
                 if not self.manual_movement_blocked:
+                    align_detection_ray()
                     drone.apply_movement(movement)
                 return
 
@@ -225,6 +231,7 @@ class NavigationController:
         if self.scan_elapsed < self.scan_interval:
             if self.planner.avoidance_blocked:
                 return
+            align_detection_ray()
             drone.apply_movement(movement)
             if self.route_active:
                 new_pos = Point3(drone.node.getPos(render))
@@ -274,6 +281,7 @@ class NavigationController:
                 return
 
         self.planner.avoidance_blocked = False
+        align_detection_ray()
         drone.apply_movement(movement)
         if self.route_active:
             new_pos = Point3(drone.node.getPos(render))
