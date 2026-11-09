@@ -272,7 +272,7 @@ class App(ShowBase):
             return
 
         self.current_cell = (r, c)
-        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(r, c, self.world.terrain, TERRAIN_CLEARANCE)
+        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(r, c, self.world.terrain, self._drone_agl)
         self.sweep_waypoints_remaining_for_cell = len(sweep_waypoints)
         
         print(f"[Mission] Routing drone to search highest probability cell ({r}, {c}) with {len(sweep_waypoints)} sweep waypoints.")

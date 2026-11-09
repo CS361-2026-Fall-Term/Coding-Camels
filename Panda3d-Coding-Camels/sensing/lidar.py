@@ -7,7 +7,6 @@ from panda3d.core import (
 from dataclasses import dataclass, field
 from world.collision_masks import (
     LIDAR_COLLISION_MASK,
-    PERSON_DETECTOR_MASK,
 )
 from app.config import SENSOR_RANGE
 from flight.avoidance import AvoidancePlanner
