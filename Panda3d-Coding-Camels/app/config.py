@@ -4,7 +4,7 @@ import random
 # ----------------------------------------------------------------------
 # Drone
 # ----------------------------------------------------------------------
-STARTING_POSITION = [0, 0, 0]
+STARTING_POSITION = [-120.0, -120.0, 50.0]
 DRONE_SCALE = 0.5
 
 DRONE_MOVE_SPEED = 12.0        # units/sec, horizontal flight
@@ -12,6 +12,12 @@ DRONE_ALTITUDE_SPEED = 12.0    # units/sec, vertical climb/descend
 DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 
 # ----------------------------------------------------------------------
+# Waypoints & Search
+# ----------------------------------------------------------------------
+# World units above terrain that every snapped waypoint flies at.
+# See world/terrain.py::Terrain.snapped_waypoint.
+CELL_SWEEP_WAYPOINTS_COUNT = 5  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
+SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (meters)
 # Waypoints / Altitude
 # ----------------------------------------------------------------------
 # Default target AGL (above ground level) for waypoints and the drone's
@@ -25,12 +31,17 @@ WAYPOINT_REACHED_RADIUS = 2.0
 TERRAIN_CLEARANCE = 100.0
 
 # ----------------------------------------------------------------------
+# Terrain
+# ----------------------------------------------------------------------
+TERRAIN_SCALE = 5.0  # Scale factor applied to the terrain model
+TERRAIN_WIDTH = TERRAIN_SCALE * 62.5  # World units (meters) of the terrain model's width
+# ----------------------------------------------------------------------
 # Missing person
 # ----------------------------------------------------------------------
 # Randomized at import time. Change to fixed coordinates for repeatable
 # test runs (e.g. PERSON_X_POSITION = 50).
-PERSON_X_POSITION = random.randint(-200, 200)
-PERSON_Y_POSITION = random.randint(-200, 200)
+PERSON_X_POSITION = 0.0
+PERSON_Y_POSITION = 0.0
 
 # ----------------------------------------------------------------------
 # Default route

@@ -30,11 +30,11 @@ class MissingPerson:
         self.z = terrain_get_z(x, y)
         self.node.setPos(x, y, self.z)
         self.node.setHpr(0, 90, 0)
-        self.node.setScale(5.0)
+        self.node.setScale(3.0)
 
         add_lidar_collision_box(self.node)
 
-        print(f"THE PERSON MODEL IS AT LOCATION: {x}, {y}, {self.z}")
+        print(f"THE PERSON MODEL IS AT LOCATION: {x}, {y}, {self.z} THIS WILL BE ALTERED BY PROBABILITY MAP")
 
     @property
     def position(self):

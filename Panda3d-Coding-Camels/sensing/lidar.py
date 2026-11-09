@@ -5,7 +5,11 @@ from panda3d.core import (
     CollisionTraverser, CollisionHandlerQueue,
 )
 from dataclasses import dataclass, field
-from world.collision_masks import LIDAR_COLLISION_MASK
+from world.collision_masks import (
+    LIDAR_COLLISION_MASK,
+    PERSON_DETECTOR_MASK,
+)
+from app.config import SENSOR_RANGE
 from flight.avoidance import AvoidancePlanner
 from flight.movement import move_toward
 from flight.navigation import NavigationController
@@ -31,7 +35,7 @@ class LidarController:
     def __init__(self, app, speed):
         self.app = app
         self.speed = speed
-        self.range = 20.0
+        self.range = SENSOR_RANGE
         # Side-to-side ray coverage includes lanes beyond the drone's footprint.
         self.width = 2.5
         self.height = 2.0
@@ -302,6 +306,107 @@ class LidarController:
 
     def get_distance(self, detection):
         return detection.distance
+
+    # ------------------------------------------------------------------
+    # PERSON DETECTION REPORTING
+    #
+    # NOTE: This section handles reporting of person detections.
+    # It is NOT the same as the person detection PBI. this is if the person is
+    # in the drone's path, not in the drone's cone based detection.
+    #
+    # For the person detection PBI, adjust this to match the logic used in that system.
+    # ------------------------------------------------------------------
+
+    def scan_for_person(self) -> Detection | None:
+        """
+        Direct spatial check: confirms if the person is within sensor range 
+        and inside the 45-degree forward-angled sensor cone.
+        """
+        drone = self.app.drone
+        origin = Point3(drone.node.getPos(self.app.render))
+        origin.z += getattr(self.app, "drone_bottom_offset", 0.0)
+
+        direction, sensor_range = self.update_person_cone_pose(origin)
+
+        person = self.person_model
+        if person is None:
+            return None
+            
+        # Get live world position of the missing person node
+        person_center = Point3(person.getPos(self.app.render))
+        to_person = person_center - origin
+        distance = to_person.length()
+        person_radius = 2.0  # approximate person radius
+
+        if distance == 0 or distance > sensor_range + person_radius:
+            return None
+
+        # Check angle within the 20-degree cone spread
+        heading = math.radians(drone.node.getH(self.app.render))
+        forward = Vec3(-math.sin(heading), math.cos(heading), 0)
+        
+        angle = math.radians(45.0)
+        cone_center_dir = forward * math.cos(angle) + Vec3(0, 0, -math.sin(angle))
+        
+        to_person_normalized = Vec3(to_person)
+        to_person_normalized.normalize()
+        
+        # Dot product gives cosine of angle between cone center and person
+        cos_angle = cone_center_dir.dot(to_person_normalized)
+        angle_to_person = math.degrees(math.acos(max(-1.0, min(1.0, cos_angle))))
+        
+        angle_margin = math.degrees(math.atan2(person_radius, max(distance, 0.001)))
+
+        # Allow within 20 degrees of the cone centerline (+ margin)
+        if angle_to_person > 20.0 + angle_margin:
+            return None
+
+        print(f"[LIDAR] SUCCESS! Missing Person detected at distance {distance:.1f}m!")
+        return Detection(
+            object=person,
+            object_type="person",
+            position=Point3(person.getPos(self.app.render)),
+            bounds=self.get_object_bounds(person),
+            distance=distance,
+        )
+
+    def get_person_sensor_range(self, origin):
+        """Return the fixed sensor range."""
+        return self.range
+
+    def update_person_cone_pose(self, origin, direction=None):
+        """Pose the broadphase proxy and (if present) the UI cone visual.
+
+        Returns (direction, sensor_range) for scan_for_person's range checks.
+        """
+        if direction is None:
+            heading = math.radians(self.app.drone.node.getH(self.app.render))
+            forward = Vec3(-math.sin(heading), math.cos(heading), 0)
+            direction = (
+                forward * math.cos(math.radians(45.0))
+                + Vec3(0, 0, -math.sin(math.radians(45.0)))
+            )
+        sensor_range = self.get_person_sensor_range(origin)
+        scale = 1.0  # Fixed scale since SENSOR_RANGE is fixed in config
+
+        # Broadphase proxy (sensing)
+        self.person_broadphase_np.setPos(self.app.render, origin)
+        self.person_broadphase_np.lookAt(self.app.render, origin + direction)
+        self.person_broadphase_np.setScale(scale)
+
+        # Visual (ui) — injected by main.py, optional
+        if self.person_cone_visual is not None:
+            self.person_cone_visual.set_pose(origin, direction, sensor_range)
+
+        return direction, sensor_range
+
+    def update_person_detector(self, dt):
+        """Throttled person scan. Returns Detection if found this tick, else None."""
+        self.person_scan_elapsed += dt
+        if self.person_scan_elapsed < self.person_scan_interval:
+            return None
+        self.person_scan_elapsed = 0.0
+        return self.scan_for_person()
 
     def get_obstacle_detections(self, detections):
         return get_obstacle_detections(detections)
