@@ -4,6 +4,22 @@ from panda3d.core import Point3, Vec3
 from flight.movement import move_toward
 from sensing.helpers import get_object_bounds
 
+def calculate_overflight_height(
+    obstacle_top_z,
+    drone_half_height,
+    clearance_margin,
+    path_corner_offset,
+    minimum_center_z,
+):
+    """Calculate a safe center height for flying above an obstacle."""
+    obstacle_safe_height = (
+        obstacle_top_z
+        + drone_half_height
+        + clearance_margin
+        + path_corner_offset
+    )
+
+    return max(minimum_center_z, obstacle_safe_height)
 
 class AvoidancePlanner:
     """Owns avoidance state and plans safe paths around obstacles.
