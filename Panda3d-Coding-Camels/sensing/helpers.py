@@ -40,5 +40,5 @@ def extract_obstacle_info(detections):
 
 
 def get_obstacle_detections(detections):
-    """Filter detections to obstacles only."""
-    return [d for d in detections if d.object_type == "obstacle"]
+    """Return physical obstacles and buildings that LIDAR must avoid."""
+    return [d for d in detections if d.object_type in ("obstacle", "building")]

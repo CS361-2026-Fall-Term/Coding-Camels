@@ -38,6 +38,7 @@ from ui.minimap import Minimap
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
 from world.world import World
+from ui.lkp_screen import LKPScreen
 
 import math
 
@@ -51,6 +52,10 @@ DESTINATION_POSITION = [0, 0, 0]
 class App(ShowBase):
     def __init__(self):
         ShowBase.__init__(self)
+        self.lkp_screen = LKPScreen(self, self._launch_simulation)
+
+    def _launch_simulation(self, selection):
+        self.map_selection = selection
         self._setup_events()
         self._setup_lights()
         self._setup_world()
@@ -90,12 +95,12 @@ class App(ShowBase):
 
     def _setup_world(self):
         self.world = World(
-            self.render, self.loader
+            self.render, self.loader, self.map_selection
         )
         """Initialize mission. Called once at startup."""
         self.probability_map = ProbabilityMap(
             terrain=self.world.terrain,
-            last_known_coords=(0.0, 0.0)
+            last_known_coords=self.map_selection.local_xy,
         )
         # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
@@ -114,7 +119,7 @@ class App(ShowBase):
 
 
     def _setup_minimap(self):
-        self.minimap = Minimap(self)
+        self.minimap = Minimap(self, self.world.terrain)
         self.droneCamera = self.camera
 
     def _setup_drone(self):
@@ -139,6 +144,14 @@ class App(ShowBase):
         half_x = max(abs(lower.x - position.x), abs(upper.x - position.x))
         half_y = max(abs(lower.y - position.y), abs(upper.y - position.y))
         self.drone_ground_radius = math.hypot(half_x, half_y)
+
+        # Spawn at the configured AGL above this tile's actual terrain datum.
+        # STARTING_POSITION's old fixed Z was almost 1 km above the lowered
+        # OBJ elevations, so the HUD correctly reported that large AGL.
+        ground_z = self.world.terrain.get_z(position.x, position.y)
+        start_z = ground_z + self._drone_agl - self.drone_bottom_offset
+        self.drone.node.setZ(self.render, start_z)
+        self.drone.altitude = start_z
 
         # Clamp to terrain before anything else touches the drone.
         self.world.terrain.clamp_drone(
@@ -298,6 +311,23 @@ class App(ShowBase):
         self.hud.set_destination(wp)
         self.hud.set_queue(self.drone.waypoints)
 
+
+    def raise_current_waypoint(self, target_z):
+        """Update the active target after LIDAR finds a building in its way."""
+        global DESTINATION_POSITION
+        waypoint = self.drone.current_waypoint
+        if waypoint is not None:
+            waypoint.setZ(target_z)
+            DESTINATION_POSITION = [waypoint.x, waypoint.y, waypoint.z]
+            self.hud.set_destination(waypoint)
+            self.hud.set_queue(self.drone.waypoints)
+            self.waypoint_markers.refresh(self.drone.waypoints)
+        else:
+            DESTINATION_POSITION = [
+                DESTINATION_POSITION[0], DESTINATION_POSITION[1], target_z,
+            ]
+        self.hud.log(f"LIDAR: Raised waypoint to {target_z:.1f} m to clear a building.")
+        
     def _load_initial_route(self):
         """Populate the drone's waypoint queue with the default patrol."""
         for x, y in DEFAULT_ROUTE_XY:

@@ -1,7 +1,6 @@
 from math import sqrt
 import numpy as np
 from app.config import (
-    TERRAIN_SCALE,
     TERRAIN_WIDTH,
     CELL_SWEEP_WAYPOINTS_COUNT,
 )
@@ -29,14 +28,20 @@ class ProbabilityMap:
         width, length = 10, 10  # 10x10 grid
         half_width = TERRAIN_WIDTH / 2.0
         min_bound, max_bound = -half_width, half_width
+        min_y_bound, max_y_bound = min_bound, max_bound
         if terrain and hasattr(terrain, '_bounds_min') and hasattr(terrain, '_bounds_max'):
             min_bound = terrain._bounds_min.x
             max_bound = terrain._bounds_max.x
+            min_y_bound = terrain._bounds_min.y
+            max_y_bound = terrain._bounds_max.y
+        self._x_bounds = (min_bound, max_bound)
+        self._y_bounds = (min_y_bound, max_y_bound)
 
         cell_width = (max_bound - min_bound) / width
-        cell_height_span = (max_bound - min_bound) / length
+        cell_height_span = (max_y_bound - min_y_bound) / length
+        map_span = max(max_bound - min_bound, max_y_bound - min_y_bound)
         
-        print(f"[ProbabilityMap] Initialized grid size: {width}x{length}, World bounds: [{min_bound:.1f}, {max_bound:.1f}] (Width: {TERRAIN_WIDTH:.1f}m, Scale: {TERRAIN_SCALE})")
+        print(f"[ProbabilityMap] Initialized grid size: {width}x{length}, World bounds: X[{min_bound:.1f}, {max_bound:.1f}] Y[{min_y_bound:.1f}, {max_y_bound:.1f}] (tile span: {map_span:.1f}m)")
 
                 # Step 1: Update ProbabilityMap.__init__ Signature & LKP Handling (forced to (0, 0) if not provided)
         if last_known_coords is not None:
@@ -48,8 +53,8 @@ class ProbabilityMap:
         valid_heights = []
         cell_surface_map = {}
         
-        ys = np.linspace(max_bound, min_bound, length)  # North to South
-        xs = np.linspace(min_bound, max_bound, width)   # West to East
+        ys = max_y_bound - np.arange(length) * cell_height_span  # North to South
+        xs = min_bound + np.arange(width) * cell_width  # West to East
         
         for r, y in enumerate(ys):
             for c, x in enumerate(xs):
@@ -120,9 +125,9 @@ class ProbabilityMap:
                 
                         # self.person_decay_grid: Exponential distance decay from (0, 0)
                 cell_center_x = min_bound + (c + 0.5) * cell_width
-                cell_center_y = max_bound - (r + 0.5) * cell_height_span
+                cell_center_y = max_y_bound - (r + 0.5) * cell_height_span
                 dist = np.hypot(cell_center_x - lkp_x, cell_center_y - lkp_y)
-                decay_score = max(0.1, np.exp(-dist / (TERRAIN_WIDTH * 0.28)))
+                decay_score = max(0.1, np.exp(-dist / (map_span * 0.28)))
                 self.person_decay_grid[r, c] = decay_score
                 
                 # self.road_boost_grid: Surface multipliers (1.5 for Roads, 1.3 for Buildings, 1.0 for Terrain)
@@ -220,17 +225,14 @@ class ProbabilityMap:
     def get_cell_sweep_waypoints(self, r, c, terrain, clearance=30.0):
         """Generates a thorough lawnmower / zig-zag waypoint sweep pattern covering the entirety of cell (r, c)."""
         width, length = 10, 10
-        half_width = TERRAIN_WIDTH / 2.0
-        min_bound, max_bound = -half_width, half_width
-        if terrain and hasattr(terrain, '_bounds_min') and hasattr(terrain, '_bounds_max'):
-            min_bound = terrain._bounds_min.x
-            max_bound = terrain._bounds_max.x
+        min_bound, max_bound = self._x_bounds
+        min_y_bound, max_y_bound = self._y_bounds
 
         cell_width = (max_bound - min_bound) / width
-        cell_height_span = (max_bound - min_bound) / length
+        cell_height_span = (max_y_bound - min_y_bound) / length
 
         cell_min_x = min_bound + c * cell_width
-        cell_max_y = max_bound - r * cell_height_span
+        cell_max_y = max_y_bound - r * cell_height_span
         cell_min_y = cell_max_y - cell_height_span
         cell_max_x = cell_min_x + cell_width
 
@@ -257,13 +259,13 @@ class ProbabilityMap:
         r, c = divmod(chosen_idx, grid_arr.shape[1])
         
         width, length = 10, 10
-        half_width = TERRAIN_WIDTH / 2.0
-        min_bound, max_bound = -half_width, half_width
+        min_bound, max_bound = self._x_bounds
+        min_y_bound, max_y_bound = self._y_bounds
         cell_width = (max_bound - min_bound) / width
-        cell_height_span = (max_bound - min_bound) / length
+        cell_height_span = (max_y_bound - min_y_bound) / length
         
         cell_min_x = min_bound + c * cell_width
-        cell_max_y = max_bound - r * cell_height_span
+        cell_max_y = max_y_bound - r * cell_height_span
         cell_min_y = cell_max_y - cell_height_span
         
         person_x = np.random.uniform(cell_min_x, cell_min_x + cell_width)

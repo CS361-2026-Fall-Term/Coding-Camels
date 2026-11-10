@@ -33,8 +33,8 @@ TERRAIN_CLEARANCE = 100.0
 # ----------------------------------------------------------------------
 # Terrain
 # ----------------------------------------------------------------------
-TERRAIN_SCALE = 5.0  # Scale factor applied to the terrain model
-TERRAIN_WIDTH = TERRAIN_SCALE * 62.5  # World units (meters) of the terrain model's width
+TERRAIN_SCALE = 8.0  # OBJ terrain exports are 1/8 scale; restore real meter dimensions.
+TERRAIN_WIDTH = TERRAIN_SCALE * 62.5  # Legacy 1 km asset width; selected terrain bounds take precedence.
 # ----------------------------------------------------------------------
 # Missing person
 # ----------------------------------------------------------------------
