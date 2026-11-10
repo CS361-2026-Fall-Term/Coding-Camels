@@ -272,3 +272,39 @@ class ProbabilityMap:
         person_y = np.random.uniform(cell_min_y, cell_max_y)
         
         return (person_x, person_y)
+    
+    def cells_in_bounds(self, min_x, max_x, min_y, max_y, min_overlap=0.25):
+        """(col, row) of every cell overlapping the rectangle by at least
+        `min_overlap` (fraction of the cell's area)."""
+        width, length = 10, 10
+        x0, x1 = self._x_bounds
+        y0, y1 = self._y_bounds
+        cw = (x1 - x0) / width
+        ch = (y1 - y0) / length
+
+        cells = []
+        for r in range(length):
+            cell_max_y = y1 - r * ch              # row 0 is the north edge
+            cell_min_y = cell_max_y - ch
+            oy = min(max_y, cell_max_y) - max(min_y, cell_min_y)
+            if oy <= 0:
+                continue
+            for c in range(width):
+                cell_min_x = x0 + c * cw
+                ox = min(max_x, cell_min_x + cw) - max(min_x, cell_min_x)
+                if ox <= 0:
+                    continue
+                if (ox * oy) / (cw * ch) >= min_overlap:
+                    cells.append((c, r))
+        return cells
+
+    def cell_bounds(self, col, row):
+        """World (min_x, max_x, min_y, max_y) of one cell. Row 0 is north."""
+        width, length = 10, 10
+        x0, x1 = self._x_bounds
+        y0, y1 = self._y_bounds
+        cw = (x1 - x0) / width
+        ch = (y1 - y0) / length
+        min_x = x0 + col * cw
+        max_y = y1 - row * ch
+        return (min_x, min_x + cw, max_y - ch, max_y)
