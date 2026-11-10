@@ -5,9 +5,11 @@ from panda3d.core import (
     BitMask32,
 )
 from world.ground_collision import GroundHeightIndex
+from world.environment import EnvironmentGenerator
 
 
 ELEVATION_OFFSET = 0.0
+ENV_DENSITY = 1000  #??? should this calculate based on CONFIG_TERRAIN_SCALE?
 from app.config import TERRAIN_SCALE as CONFIG_TERRAIN_SCALE
 
 
@@ -28,6 +30,7 @@ class Terrain:
         self.render = render
         self._load_and_style(loader)
         self._setup_ray()
+        self._setup_env_objects(self.model.getTightBounds(self.render), loader)
 
         # Cached for clamp_drone: skip max_height until the drone moves.
         self._cached_xy = None
@@ -160,3 +163,18 @@ class Terrain:
             minimum_z = self._cached_height - bottom_offset + min_agl
             if position.z < minimum_z:
                 drone.node.setZ(self.render, minimum_z)
+
+    # ------------------------------------------------------------------
+    # ENVIRONMENT GENERATION
+    # ------------------------------------------------------------------
+    def _setup_env_objects(self, terrain_bounds, loader):
+        self.environment_generator = EnvironmentGenerator(
+            render=self.render,
+            loader=loader,
+            get_ground_height=self.get_surface_info,
+            terrain_bounds=terrain_bounds,
+            chunk_size=100
+        )
+
+        self.environment_generator.generate(number_of_objects=ENV_DENSITY)
+        print("Generation complete!     :)")
