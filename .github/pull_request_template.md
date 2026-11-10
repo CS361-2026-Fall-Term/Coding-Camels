@@ -13,6 +13,6 @@
 - n/a
 
 ### Related PBIs
-#xx
+Resolves #xx
 
 ### Additional Information
