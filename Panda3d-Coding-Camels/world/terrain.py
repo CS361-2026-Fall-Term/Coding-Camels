@@ -14,64 +14,6 @@ from app.config import TERRAIN_SCALE as CONFIG_TERRAIN_SCALE
 SPLIT_OBJECT_VERTICAL_OFFSET = -92.3 * CONFIG_TERRAIN_SCALE
 
 
-def _iter_model_triangles(model, render):
-    from panda3d.core import GeomVertexReader
-
-    paths = list(model.findAllMatches("**/+GeomNode"))
-    if model.node().isGeomNode() and model not in paths:
-        paths.append(model)
-    for path in paths:
-        transform = path.getMat(render)
-        for geom_index in range(path.node().getNumGeoms()):
-            geom = path.node().getGeom(geom_index)
-            reader = GeomVertexReader(geom.getVertexData(), "vertex")
-            vertices = []
-            while not reader.isAtEnd():
-                vertices.append(transform.xformPoint(reader.getData3()))
-            for primitive_index in range(geom.getNumPrimitives()):
-                primitive = geom.getPrimitive(primitive_index).decompose()
-                for index in range(primitive.getNumPrimitives()):
-                    start = primitive.getPrimitiveStart(index)
-                    end = primitive.getPrimitiveEnd(index)
-                    if end - start == 3:
-                        yield tuple(
-                            vertices[primitive.getVertex(i)]
-                            for i in range(start, end)
-                        )
-
-
-def _connected_component_bounds(triangles):
-    triangles = list(triangles)
-    parents = list(range(len(triangles)))
-
-    def find(index):
-        while parents[index] != index:
-            parents[index] = parents[parents[index]]
-            index = parents[index]
-        return index
-
-    vertex_owner = {}
-    for triangle_index, points in enumerate(triangles):
-        for point in points:
-            key = tuple(round(value, 3) for value in point)
-            owner = vertex_owner.setdefault(key, triangle_index)
-            root_a, root_b = find(triangle_index), find(owner)
-            if root_a != root_b:
-                parents[root_b] = root_a
-
-    components = {}
-    for triangle_index, points in enumerate(triangles):
-        components.setdefault(find(triangle_index), []).extend(points)
-
-    return [
-        (
-            Point3(*(min(point[axis] for point in points) for axis in range(3))),
-            Point3(*(max(point[axis] for point in points) for axis in range(3))),
-        )
-        for points in components.values()
-    ]
-
-
 class Terrain:
     """The static ground mesh, plus everything you can ask about it.
 
@@ -237,14 +179,39 @@ class Terrain:
         """Create one tagged LIDAR box per connected building component.
 
         Component-sized proxies keep the planner from treating all buildings
-        in a tile as one enormous obstacle. Use every mesh triangle here:
-        GroundHeightIndex intentionally discards vertical wall faces.
+        in a tile as one enormous obstacle.
         """
+        if self.buildings_index is None:
+            return []
+        triangles = [points for _, points in self.buildings_index.triangles]
+        parents = list(range(len(triangles)))
+
+        def find(index):
+            while parents[index] != index:
+                parents[index] = parents[parents[index]]
+                index = parents[index]
+            return index
+
+        def union(first, second):
+            root_a, root_b = find(first), find(second)
+            if root_a != root_b:
+                parents[root_b] = root_a
+
+        vertex_owner = {}
+        for triangle_index, points in enumerate(triangles):
+            for point in points:
+                key = tuple(round(value, 3) for value in point)
+                owner = vertex_owner.setdefault(key, triangle_index)
+                union(triangle_index, owner)
+
+        components = {}
+        for triangle_index, points in enumerate(triangles):
+            components.setdefault(find(triangle_index), []).extend(points)
+
         proxies = []
-        triangles = _iter_model_triangles(self.buildings_node, self.render)
-        for number, (minimum, maximum) in enumerate(
-            _connected_component_bounds(triangles), start=1
-        ):
+        for number, points in enumerate(components.values(), start=1):
+            minimum = Point3(*(min(point[axis] for point in points) for axis in range(3)))
+            maximum = Point3(*(max(point[axis] for point in points) for axis in range(3)))
             center = (minimum + maximum) * 0.5
             half = (maximum - minimum) * 0.5
             proxy = self.render.attachNewNode(f"building_lidar_{number}")
@@ -300,15 +267,9 @@ class Terrain:
         z, _ = self.get_surface_info(x, y)
         return z
 
-    def snapped_waypoint(self, x, y, clearance, footprint_radius=0.0):
-        """Return a waypoint above the highest ground under the drone footprint."""
-        radius = max(0.0, footprint_radius)
-        ground_z = self.ground_index.max_height(
-            x - radius, y - radius, x + radius, y + radius,
-        )
-        if ground_z is None:
-            ground_z = self.get_z(x, y)
-        return (x, y, ground_z + clearance)
+    def snapped_waypoint(self, x, y, clearance):
+        """Return (x, y, terrain_z + clearance)."""
+        return (x, y, self.get_z(x, y) + clearance)
 
     # ------------------------------------------------------------------
     # DRONE HEIGHT CLAMP

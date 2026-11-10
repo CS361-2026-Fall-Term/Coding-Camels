@@ -222,9 +222,7 @@ class ProbabilityMap:
         r, c = np.unravel_index(np.argmax(grid_arr), grid_arr.shape)
         return (r, c)
 
-    def get_cell_sweep_waypoints(
-        self, r, c, terrain, clearance=30.0, footprint_radius=0.0
-    ):
+    def get_cell_sweep_waypoints(self, r, c, terrain, clearance=30.0):
         """Generates a thorough lawnmower / zig-zag waypoint sweep pattern covering the entirety of cell (r, c)."""
         width, length = 10, 10
         min_bound, max_bound = self._x_bounds
@@ -247,15 +245,8 @@ class ProbabilityMap:
             # Alternate directions for lawnmower zig-zag pattern
             row_xs = sweep_xs if i % 2 == 0 else reversed(sweep_xs)
             for x in row_xs:
-                if terrain and hasattr(terrain, "snapped_waypoint"):
-                    waypoint = terrain.snapped_waypoint(
-                        x, y, clearance, footprint_radius
-                    )
-                elif terrain:
-                    waypoint = (x, y, terrain.get_z(x, y) + clearance)
-                else:
-                    waypoint = (x, y, clearance)
-                waypoints.append(waypoint)
+                z = terrain.get_z(x, y) if terrain else 0.0
+                waypoints.append((x, y, z + clearance))
 
         return waypoints
 
