@@ -52,7 +52,9 @@ class WaypointEntry:
         self.agl_entry["focus"] = 0
         try:
             value = float(text.strip())
-            self.on_agl_change(value)
+            applied_value = self.on_agl_change(value)
+            if applied_value is not None:
+                self.agl_entry.enterText(f"{applied_value:g}")
         except ValueError as e:
             self.on_error(f"Invalid AGL: {e}")
 
