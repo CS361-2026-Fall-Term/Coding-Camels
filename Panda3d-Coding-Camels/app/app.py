@@ -20,7 +20,6 @@ from app.config import (
     DRONE_YAW_SPEED,
     WAYPOINT_REACHED_RADIUS,
     DEFAULT_DRONE_AGL,
-    MIN_DRONE_AGL,
     DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
@@ -254,27 +253,16 @@ class App(ShowBase):
         self.hud.set_navigation_paused(self.navigation_paused)
 
     def set_drone_agl(self, value):
-        if not math.isfinite(value):
-            raise ValueError("AGL must be a finite number.")
-        requested_agl = value
-        self._drone_agl = max(MIN_DRONE_AGL, value)
+        self._drone_agl = max(0.0, value)
         terrain = self.world.terrain
         clearance = self._center_clearance()
         for wp in self.drone.waypoints:
-            new_z = terrain.snapped_waypoint(
-                wp.x, wp.y, clearance, self.drone_ground_radius
-            )[2]
+            new_z = terrain.get_z(wp.x, wp.y) + clearance
             wp.setZ(new_z)
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
         self.hud.set_drone_agl(self._drone_agl)
-        if self._drone_agl != requested_agl:
-            self.hud.log(
-                f"Minimum AGL is {MIN_DRONE_AGL:.1f} m; "
-                f"using {self._drone_agl:.1f} m."
-            )
         self.hud.log(f"AGL set to {self._drone_agl:.1f}")
-        return self._drone_agl
 
     def _center_clearance(self):
         """Convert body-bottom AGL to drone-center clearance for snapping.
@@ -299,10 +287,7 @@ class App(ShowBase):
             return
 
         self.current_cell = (r, c)
-        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(
-            r, c, self.world.terrain, self._center_clearance(),
-            self.drone_ground_radius,
-        )
+        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(r, c, self.world.terrain, self._drone_agl)
         self.sweep_waypoints_remaining_for_cell = len(sweep_waypoints)
         
         print(f"[Mission] Routing drone to search highest probability cell ({r}, {c}) with {len(sweep_waypoints)} sweep waypoints.")
@@ -347,16 +332,14 @@ class App(ShowBase):
         """Populate the drone's waypoint queue with the default patrol."""
         for x, y in DEFAULT_ROUTE_XY:
             self.drone.enqueue_waypoint(
-                self.world.terrain.snapped_waypoint(
-                    x, y, self._center_clearance(), self.drone_ground_radius
-                )
+                self.world.terrain.snapped_waypoint(x, y, self._center_clearance())
             )
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
 
     def _on_waypoint_submitted(self, x, y):
         waypoint = self.world.terrain.snapped_waypoint(
-            x, y, self._center_clearance(), self.drone_ground_radius
+            x, y, self._center_clearance()
         )
         self.drone.enqueue_waypoint(waypoint)
         self.drone_is_done = False
