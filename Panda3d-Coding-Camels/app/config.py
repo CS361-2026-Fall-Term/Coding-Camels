@@ -81,3 +81,5 @@ DEFAULT_SENSOR_FOV = 30.0
 # 180 = twice the drone's yaw rate, so the sensor can catch up to a turning
 # drone even at full yaw speed. Higher = snappier, lower = more sluggish.
 SENSOR_RETURN_SPEED = 180.0
+
+PRIORITY_BOOST = 3.0
