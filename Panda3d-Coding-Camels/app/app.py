@@ -23,10 +23,12 @@ from app.config import (
     DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
+    PRIORITY_BOOST,
 )
 from ui.grid_visualizer import GridVisualizer
 from mission.probability_map import ProbabilityMap
-from app.events import EventBus, MissionStarted, PersonDetected
+from ui.minimap_guidance import MinimapGuidance
+from app.events import EventBus, MissionStarted, PersonDetected, GuidanceReceived, GuidanceApplied
 from debug.controller import DebugController
 from flight.drone import Drone
 from mission.mission_log import MissionLog
@@ -38,6 +40,12 @@ from ui.minimap import Minimap
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
 from world.world import World
+<<<<<<< Updated upstream
+=======
+from ui.lkp_screen import LKPScreen
+from ui.guidance_overlay import GuidanceOverlay
+
+>>>>>>> Stashed changes
 
 import math
 
@@ -74,6 +82,7 @@ class App(ShowBase):
         self.events = EventBus()
         self.mission_log = MissionLog(self.events)
         self._persons_detected: set[int] = set()
+        self._priority_cells: set[tuple[int, int]] = set()   # (col, row)
 
     def _setup_lights(self):
         ambient = AmbientLight("alight")
@@ -212,6 +221,11 @@ class App(ShowBase):
                 )
         self.waypoint_markers = WaypointMarkers(self.render, self.loader)
 
+        self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
+
+        self.guidance_overlay = GuidanceOverlay(self.minimap, self.events)
+        self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
+        self.events.subscribe(GuidanceReceived, self._on_guidance_received)
 
 
 
@@ -379,6 +393,7 @@ class App(ShowBase):
                     if self.sweep_waypoints_remaining_for_cell <= 0:
                         r, c = self.current_cell
                         self.probability_map.mark_visited(c, r)
+                        self._priority_cells.discard((c, r))
                         print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited (probability set to 0.0).")
                         self.current_cell = None
 
@@ -401,4 +416,91 @@ class App(ShowBase):
                     self.drone_is_done = True
 
         self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
+        self.minimap_guidance.tick()
+        self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
         return task.cont
+
+    def _on_guidance_received(self, e: GuidanceReceived):
+        min_x, max_x, min_y, max_y = e.bounds
+        cells = self.probability_map.cells_in_bounds(min_x, max_x, min_y, max_y)
+        if not cells:
+            self.hud.log("Guidance ignored: selection covers no full cells")
+            return
+
+        if e.kind == "exclude_region":
+            self.probability_map.zero_cells(cells)
+            self._priority_cells.difference_update(cells)   # exclusion wins
+
+            if self.current_cell is not None:
+                r, c = self.current_cell
+                if (c, r) in cells:
+                    self._abandon_current_sweep()
+                    self._enqueue_next_cell_sweep()
+
+        elif e.kind == "priority_area":
+            self._priority_cells.update(cells)
+
+            # Redirect now, unless we're already sweeping a priority cell.
+            if self.current_cell is None:
+                redirect = True
+            else:
+                r, c = self.current_cell
+                redirect = (c, r) not in self._priority_cells
+            if redirect:
+                self._abandon_current_sweep()
+                self._enqueue_next_cell_sweep()
+
+        regions = tuple(self.probability_map.cell_bounds(c, r) for c, r in cells)
+        self.events.emit(GuidanceApplied(
+            kind=e.kind,
+            effect_description=f"{len(cells)} cells",
+            regions=regions,
+        ))
+        self.hud.log(f"Guidance applied: {e.kind} ({len(cells)} cells)")
+
+    def _pick_next_cell(self):
+        """Return (row, col) of the next cell to sweep, or None if done."""
+        if self._priority_cells:
+            p = self.drone.position
+
+            def dist(cell):
+                c, r = cell
+                x0, x1, y0, y1 = self.probability_map.cell_bounds(c, r)
+                return math.hypot((x0 + x1) / 2 - p.x, (y0 + y1) / 2 - p.y)
+
+            c, r = min(self._priority_cells, key=dist)   # nearest first
+            return r, c
+
+        r, c = self.probability_map.get_highest_probability_coords()
+        if self.probability_map.probability_of(c, r) <= 0.0:
+            return None
+        return r, c
+
+    def _enqueue_next_cell_sweep(self):
+        picked = self._pick_next_cell()
+        if picked is None:
+            print("[Mission] All cells searched. Search complete!")
+            return
+        r, c = picked
+
+        self.current_cell = (r, c)
+        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(
+            r, c, self.world.terrain, self._drone_agl)
+        self.sweep_waypoints_remaining_for_cell = len(sweep_waypoints)
+
+        tag = "PRIORITY " if (c, r) in self._priority_cells else ""
+        print(f"[Mission] Routing drone to {tag}cell ({r}, {c}) "
+              f"with {len(sweep_waypoints)} sweep waypoints.")
+
+        for wp in sweep_waypoints:
+            self.drone.enqueue_waypoint(wp)
+
+        self._sync_destination_from_queue()
+        self.waypoint_markers.refresh(self.drone.waypoints)
+
+    def _abandon_current_sweep(self):
+        """Drop the in-progress sweep without marking its cell visited."""
+        while self.drone.has_waypoints():
+            self.drone.advance_waypoint()
+        self.current_cell = None
+        self.sweep_waypoints_remaining_for_cell = 0

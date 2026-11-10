@@ -53,6 +53,7 @@ class GuidanceApplied:
     """The mission acknowledged and applied the operator's guidance."""
     kind: str
     effect_description: str
+    regions: tuple = () # one (min_x, max_x, min_y, max_y) per affected cell
 
 
 @dataclass(frozen=True)
