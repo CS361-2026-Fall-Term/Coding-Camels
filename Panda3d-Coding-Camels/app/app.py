@@ -59,8 +59,10 @@ class App(ShowBase):
         ShowBase.__init__(self)
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
-    def _launch_simulation(self, selection):
+    def _launch_simulation(self, selection, age, mobility_score):
         self.map_selection = selection
+        self.person_age = age
+        self.person_mobility_score = mobility_score
         self._setup_events()
         self._setup_lights()
         self._setup_world()
@@ -107,6 +109,8 @@ class App(ShowBase):
         self.probability_map = ProbabilityMap(
             terrain=self.world.terrain,
             last_known_coords=self.map_selection.local_xy,
+            age=self.person_age,
+            mobility_score=self.person_mobility_score,
         )
         # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)

@@ -6,25 +6,35 @@ from app.config import (
 )
 
 
-def calculate_max_radius(age, mobility_score):
-    base_radius = 5.0  # Max grid cells
-    
-    # U-shaped or peak-at-adulthood curve:
-    # - Age 0-6 (toddlers): very low mobility radius (~0.1)
-    # - Age 25-35 (adults): peak mobility (1.0)
-    # - Age 90+ (seniors): low mobility (~0.2)
+def age_factor(age):
+    """Return age-based movement potential, peaking from age 25 through 35."""
     if age <= 6:
-        age_factor = 0.1
-    else:
-        age_factor = max(0.2, 1.0 - ((age - 10) / 90.0))
+        return 0.1
+    if age < 25:
+        return 0.1 + (age - 6) * (0.9 / 19)
+    if age <= 35:
+        return 1.0
+    if age < 90:
+        return 1.0 - (age - 35) * (0.8 / 55)
+    return 0.2
 
-    return base_radius * age_factor * mobility_score * 2
+
+def calculate_max_radius(age, mobility_score):
+    """Return maximum movement distance in probability-grid cell units."""
+    if not 1 <= age <= 100:
+        raise ValueError("Age must be between 1 and 100.")
+    if not 0.0 <= mobility_score <= 1.0:
+        raise ValueError("Mobility score must be between 0 and 1.")
+    base_radius = 5.0  # grid cells
+    age_mobility_factor = age_factor(age)
+    return base_radius * age_mobility_factor * mobility_score * 2
 
 
 class ProbabilityMap:
     """Tracks likelihood the person is in each grid cell (10x10 over 125x125 meters)."""
 
-    def __init__(self, terrain=None, person_data=None, last_known_coords=None):
+    def __init__(self, terrain=None, person_data=None, last_known_coords=None,
+                 age=30, mobility_score=1.0):
         width, length = 10, 10  # 10x10 grid
         half_width = TERRAIN_WIDTH / 2.0
         min_bound, max_bound = -half_width, half_width
@@ -40,6 +50,12 @@ class ProbabilityMap:
         cell_width = (max_bound - min_bound) / width
         cell_height_span = (max_y_bound - min_y_bound) / length
         map_span = max(max_bound - min_bound, max_y_bound - min_y_bound)
+        max_radius_cells = calculate_max_radius(age, mobility_score)
+        # Convert the movement radius into the distance-decay length. A small
+        # nonzero floor keeps zero mobility concentrated near the LKP without
+        # dividing by zero or underflowing every cell score to zero.
+        cell_size = min(cell_width, cell_height_span)
+        decay_scale = max(max_radius_cells * cell_size, cell_size * 0.05)
         
         print(f"[ProbabilityMap] Initialized grid size: {width}x{length}, World bounds: X[{min_bound:.1f}, {max_bound:.1f}] Y[{min_y_bound:.1f}, {max_y_bound:.1f}] (tile span: {map_span:.1f}m)")
 
@@ -123,11 +139,12 @@ class ProbabilityMap:
                     base_score = max(0.1, 1.0 - (norm_h * 0.8))
                 self.terrain_base_grid[r, c] = base_score
                 
-                        # self.person_decay_grid: Exponential distance decay from (0, 0)
+                # Exponential distance decay from the entered LKP. Age and
+                # mobility set how far this likelihood spreads.
                 cell_center_x = min_bound + (c + 0.5) * cell_width
                 cell_center_y = max_y_bound - (r + 0.5) * cell_height_span
                 dist = np.hypot(cell_center_x - lkp_x, cell_center_y - lkp_y)
-                decay_score = max(0.1, np.exp(-dist / (map_span * 0.28)))
+                decay_score = np.exp(-dist / decay_scale)
                 self.person_decay_grid[r, c] = decay_score
                 
                 # self.road_boost_grid: Surface multipliers (1.5 for Roads, 1.3 for Buildings, 1.0 for Terrain)
