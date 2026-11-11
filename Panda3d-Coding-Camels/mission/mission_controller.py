@@ -3,6 +3,13 @@ from enum import Enum
 import math
 
 from app.events import EventBus, PersonDetected, GuidanceReceived, GuidanceApplied, MissionStarted, MissionCompleted
+from app.config import MISSION_TIME_BUDGET
+
+_LOG_LABELS = {
+    "found": "Person Found",
+    "timeout": "Time Limit Reached",
+    "exhausted": "All Cells Searched",
+}
 
 class MissionState(Enum):
     IDLE = "idle"
@@ -20,7 +27,7 @@ class MissionController:
         self.state = MissionState.IDLE
         
         # Mission parameters
-        self.time_budget = 300.0  # TODO: Load from ScenarioConfig
+        self.time_budget = MISSION_TIME_BUDGET
         self.time_elapsed = 0.0
         self.drone_agl = 30.0
         
@@ -65,13 +72,18 @@ class MissionController:
                 print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited.")
                 self.current_cell = None
 
+
     def _complete(self, outcome: str) -> None:
         self.state = MissionState.COMPLETED
+        self.app.drone.clear_waypoints()
+        self.app._sync_destination_from_queue()
+
+        label = _LOG_LABELS.get(outcome, outcome.capitalize())
         self.events.emit(MissionCompleted(
             outcome=outcome,
-            duration=self.time_elapsed
+            duration=self.time_elapsed,
         ))
-        self.app.hud.log(f"Mission Completed: {outcome.capitalize()}")
+        self.app.hud.log(f"Mission ended: {label} ({self.time_elapsed:.1f}s)")
 
     # ------------------------------------------------------------------
     # EVENT HANDLERS

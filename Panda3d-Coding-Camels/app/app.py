@@ -349,6 +349,10 @@ class App(ShowBase):
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
         self.mission.tick(dt)
+        # Battery = fraction of the mission time budget still remaining.
+        # Clamped because dt can overshoot the budget by one frame.
+        remaining = 1.0 - (self.mission.time_elapsed / self.mission.time_budget)
+        self.hud.set_battery(remaining * 100.0)
 
         # 2. Run navigation and sensing
         destination = None if self.navigation_paused else DESTINATION_POSITION
