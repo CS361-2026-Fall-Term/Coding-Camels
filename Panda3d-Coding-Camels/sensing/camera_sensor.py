@@ -55,6 +55,7 @@ class CameraSensor:
         self._pitch_limit = pitch_limit
         self._fov_min = fov_min
         self._fov_max = fov_max
+        self._pitch_override = False
 
         # Aim state — world-absolute orientation of the sensor.
         self._aim_yaw = app.drone.node.getH(app.render)
@@ -204,6 +205,16 @@ class CameraSensor:
 
         # Pitch bound (absolute): -90 (straight down) to +30 (slightly up).
         self._aim_pitch = max(-90.0, min(30.0, self._aim_pitch))
+
+        self.detection_rig.setHpr(self.app.render, self._aim_yaw, self._aim_pitch, 0)
+
+    def set_pitch_override(self, pitch):
+        """Force the rig to a specific pitch (e.g. -90 for straight down). Pass None to clear."""
+        self._pitch_override = pitch
+
+# In _update_rig_pose, right before the final setHpr:
+        if self._pitch_override is not None:
+            self._aim_pitch = self._pitch_override
 
         self.detection_rig.setHpr(self.app.render, self._aim_yaw, self._aim_pitch, 0)
 
