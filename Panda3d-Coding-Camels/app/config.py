@@ -26,7 +26,7 @@ SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (mete
 # ----------------------------------------------------------------------
 # Default target AGL (above ground level) for waypoints and the drone's
 # lower clamp. Operator can adjust at runtime via the UI.
-DEFAULT_DRONE_AGL = 30.0
+DEFAULT_DRONE_AGL = 50.0
 
 WAYPOINT_REACHED_RADIUS = 2.0
 
