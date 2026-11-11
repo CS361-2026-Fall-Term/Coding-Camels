@@ -193,6 +193,7 @@ class App(ShowBase):
 
     def _toggle_debug(self):
         self.debug.toggle()
+        self.waypoint_markers.set_visible(self.debug.enabled)
         self.hud.set_debug_enabled(self.debug.enabled)
 
     def _setup_debug(self):
