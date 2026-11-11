@@ -29,7 +29,7 @@ class SpeedAndAGLInput:
 
         # Row 1: drone speed entry
         self.text = DirectLabel(
-            text="Drone Speed (1-20)", parent=self._frame,
+            text="Drone Speed (5-20)", parent=self._frame,
             pos=(-0.52, 0, 0.29),
             scale=0.045,
             text_fg=(1, 1, 1, 1),
