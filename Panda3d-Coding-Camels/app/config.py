@@ -11,6 +11,10 @@ DRONE_MOVE_SPEED = 50.0        # units/sec, horizontal flight
 DRONE_ALTITUDE_SPEED = 12.0    # units/sec, vertical climb/descend
 DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 
+# Mission time budget in seconds. If the drone doesn't find the person
+# before this elapses, the mission ends with a "timeout" failure.
+MISSION_TIME_BUDGET = 300.0
+
 # ----------------------------------------------------------------------
 # Waypoints & Search
 # ----------------------------------------------------------------------

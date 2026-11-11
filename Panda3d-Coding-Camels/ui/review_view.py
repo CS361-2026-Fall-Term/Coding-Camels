@@ -3,11 +3,17 @@ from direct.gui.DirectGui import DirectFrame, DirectLabel, DirectButton
 from app.events import EventBus, MissionCompleted
 
 
+# Reasons shown below the primary success/failure title.
 _OUTCOME_LABELS = {
-    "found":     ("Person Found", (0.2, 1.0, 0.2, 1)),   # green
-    "timeout":   ("Time Limit Reached", (1.0, 0.4, 0.2, 1)),   # orange
-    "exhausted": ("All Cells Searched", (1.0, 0.3, 0.3, 1)),   # red
+    "found":     "Person Found",
+    "timeout":   "Time Limit Reached",
+    "exhausted": "Search Area Exhausted",
 }
+
+# Anything in this set counts as a win. Everything else is a failure.
+# Adding a new outcome (e.g., "recalled") defaults to failure unless
+# explicitly added here.
+_SUCCESS_OUTCOMES = {"found"}
 
 
 class ReviewView:
@@ -16,54 +22,60 @@ class ReviewView:
 
         self.frame = DirectFrame(
             frameColor=(0.05, 0.05, 0.1, 0.9),
-            frameSize=(-0.8, 0.8, -0.5, 0.5),
+            frameSize=(-0.8, 0.8, -0.55, 0.55),
             pos=(0, 0, 0),
             parent=base.aspect2d,
         )
         self.title = DirectLabel(
-            text="Mission Status: Completed",
+            text="",
             text_fg=(1, 1, 1, 1),
-            text_scale=0.09,
+            text_scale=0.12,
             pos=(0, 0, 0.3),
             parent=self.frame,
         )
         self.reason = DirectLabel(
             text="",
-            text_fg=(1, 1, 1, 1),
-            text_scale=0.07,
-            pos=(0, 0, 0.12),
+            text_fg=(0.9, 0.9, 0.9, 1),
+            text_scale=0.065,
+            pos=(0, 0, 0.1),
             parent=self.frame,
         )
         self.details = DirectLabel(
             text="",
-            text_fg=(0.8, 0.8, 0.8, 1),
-            text_scale=0.055,
+            text_fg=(0.7, 0.7, 0.7, 1),
+            text_scale=0.05,
             pos=(0, 0, -0.05),
             parent=self.frame,
         )
         self.restart_btn = DirectButton(
             text="Restart Mission",
-            text_scale=0.08,                   # Larger text
+            text_scale=0.08,
             text_fg=(1, 1, 1, 1),
-            text_pos=(0, -0.03),               # Center text vertically
+            text_pos=(0, -0.03),
             frameColor=(0.12, 0.36, 0.58, 1),
-            frameSize=(-0.35, 0.35, -0.1, 0.1), # Explicit size: 0.7 wide, 0.2 tall
-            pos=(0, 0, -0.25),
+            frameSize=(-0.35, 0.35, -0.1, 0.1),
+            pos=(0, 0, -0.3),
             parent=self.frame,
             command=self._restart,
-            relief=1,                          # Adds a nice 3D button press effect
+            relief=1,
         )
         self.frame.hide()
         events.subscribe(MissionCompleted, self._on_mission_completed)
 
     def _on_mission_completed(self, event: MissionCompleted):
-        label, color = _OUTCOME_LABELS.get(
-            event.outcome,
-            (event.outcome.capitalize(), (1, 1, 1, 1)),
-        )
-        self.reason["text"] = f"Reason: {label}"
-        self.reason["text_fg"] = color
+        is_success = event.outcome in _SUCCESS_OUTCOMES
+
+        # Primary signal: Success / Failure, colored.
+        self.title["text"] = "Mission Success" if is_success else "Mission Failed"
+        self.title["text_fg"] = (0.2, 1.0, 0.2, 1) if is_success else (1.0, 0.3, 0.3, 1)
+
+        # Secondary: why.
+        reason = _OUTCOME_LABELS.get(event.outcome, event.outcome.capitalize())
+        self.reason["text"] = f"Reason: {reason}"
+
+        # Tertiary: how long it ran.
         self.details["text"] = f"Duration: {event.duration:.1f} seconds"
+
         self.frame.show()
 
     def _restart(self):
