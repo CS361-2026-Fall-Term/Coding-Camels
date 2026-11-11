@@ -42,6 +42,7 @@ from ui.minimap import Minimap
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
 from ui.review_view import ReviewView
+from ui.sighting_prompt import SightingPrompt
 from ui.lkp_screen import LKPScreen
 from ui.minimap_guidance import MinimapGuidance
 from ui.guidance_overlay import GuidanceOverlay
@@ -75,11 +76,12 @@ class App(ShowBase):
         self._setup_obstacles()            # spawns world.obstacles
         self._setup_debug()                # ← after obstacles, so world.obstacles exists
         self._setup_camera_controller()    # ← after debug, so self.debug exists
+        self.mission = MissionController(self.events, self)
         self._setup_ui()
         self.taskMgr.add(self.update, "update")
 
-        self.mission = MissionController(self.events, self)
         self.mission.start_mission()
+
     # ------------------------------------------------------------------
     # Construction
     # ------------------------------------------------------------------
@@ -234,6 +236,10 @@ class App(ShowBase):
         self.guidance_overlay = GuidanceOverlay(self.minimap, self.events)
         self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
         self.review_view = ReviewView(self.events, on_restart=self._restart_simulation)
+        self.sighting_prompt = SightingPrompt(
+                on_confirm=self.mission.confirm_sighting,
+                on_deny=self.mission.deny_sighting
+                )
 
     def _restart_simulation(self):
         # For now, exiting the app is the cleanest way to fully reset state.
@@ -401,7 +407,7 @@ class App(ShowBase):
             not self.navigation_paused
             and not is_user_controlling
             and not self.lidar.avoidance_active
-            and self.mission.state in (MissionState.SEARCHING, MissionState.FOUND) # <── New condition
+            and self.mission.state in (MissionState.SEARCHING, MissionState.AWAITING_CONFIRMATION)
         ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
