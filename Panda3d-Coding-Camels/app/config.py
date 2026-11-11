@@ -22,6 +22,7 @@ MISSION_TIME_BUDGET = 300.0
 # See world/terrain.py::Terrain.snapped_waypoint.
 CELL_SWEEP_WAYPOINTS_COUNT = 5  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
 SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (meters)
+
 # Waypoints / Altitude
 # ----------------------------------------------------------------------
 # Default target AGL (above ground level) for waypoints and the drone's
@@ -32,7 +33,7 @@ WAYPOINT_REACHED_RADIUS = 2.0
 
 # Legacy: waypoint snapping constant. Deprecated in favor of
 # DEFAULT_DRONE_AGL. Kept temporarily until the refactor completes.
-TERRAIN_CLEARANCE = 100.0
+# TERRAIN_CLEARANCE = 100.0
 
 # ----------------------------------------------------------------------
 # Terrain
@@ -74,6 +75,12 @@ CAMERA_OFFSET = (0, -50, 15)  # (x, y, z) relative to drone. (Left/Right, Forwar
 # Far plane for the detection lens. Controls detection range, first-person
 # render distance, and frustum wireframe extent.
 FIRST_PERSON_FAR = 200.0
+
+# Default resting pitch of the detection camera in degrees.
+# -90.0 means straight down (nadir). The operator can still aim
+# up to +30 with the arrow keys, but the camera will return to
+# this angle when auto-aim is on and the keys are released.
+DEFAULT_SENSOR_PITCH = -90.0
 
 # Starting FOV for the detection lens (vertical degrees). The operator can
 # zoom in/out at runtime; this is the value they start at, and the value
