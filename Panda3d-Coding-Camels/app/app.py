@@ -11,6 +11,7 @@ loadPrcFileData("", "model-cache-textures #f")
 from app.config import (
     CAMERA_OFFSET,
     DEFAULT_SENSOR_FOV,
+    DEFAULT_SENSOR_PITCH,
     FIRST_PERSON_FAR,
     SENSOR_RETURN_SPEED,
     STARTING_POSITION,
@@ -170,6 +171,7 @@ class App(ShowBase):
         self.camera_sensor = CameraSensor(
             self,
             fov=DEFAULT_SENSOR_FOV,
+            pitch=DEFAULT_SENSOR_PITCH,
             far=FIRST_PERSON_FAR,
             return_speed=SENSOR_RETURN_SPEED,
         )
