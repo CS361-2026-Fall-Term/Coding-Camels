@@ -7,7 +7,7 @@ import random
 STARTING_POSITION = [-120.0, -120.0, 50.0]
 DRONE_SCALE = 0.5
 
-DRONE_MOVE_SPEED = 50.0        # units/sec, horizontal flight
+DRONE_MOVE_SPEED = 12.0        # units/sec, horizontal flight
 DRONE_ALTITUDE_SPEED = 12.0    # units/sec, vertical climb/descend
 DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 
@@ -26,7 +26,7 @@ SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (mete
 # ----------------------------------------------------------------------
 # Default target AGL (above ground level) for waypoints and the drone's
 # lower clamp. Operator can adjust at runtime via the UI.
-DEFAULT_DRONE_AGL = 50.0
+DEFAULT_DRONE_AGL = 30.0
 
 WAYPOINT_REACHED_RADIUS = 2.0
 
