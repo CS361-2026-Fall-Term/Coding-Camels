@@ -2,8 +2,12 @@
 from enum import Enum
 import math
 
-from app.events import EventBus, PersonDetected, GuidanceReceived, GuidanceApplied, MissionStarted, MissionCompleted
 from app.config import MISSION_TIME_BUDGET
+from app.events import (
+    EventBus, PersonDetected, GuidanceReceived, GuidanceApplied,
+    MissionStarted, MissionCompleted,
+)
+
 
 _LOG_LABELS = {
     "found": "Person Found",
@@ -11,12 +15,14 @@ _LOG_LABELS = {
     "exhausted": "All Cells Searched",
 }
 
+
 class MissionState(Enum):
     IDLE = "idle"
     SEARCHING = "searching"
     FOUND = "found"
     COMPLETED = "completed"
     REVIEW = "review"
+
 
 class MissionController:
     """Owns the mission lifecycle and search loop."""
@@ -29,7 +35,7 @@ class MissionController:
         # Mission parameters
         self.time_budget = MISSION_TIME_BUDGET
         self.time_elapsed = 0.0
-        self.drone_agl = 30.0
+        self.drone_agl = 30.0  # Updated by App when operator changes AGL
         
         # Search state
         self.current_cell = None
@@ -48,22 +54,26 @@ class MissionController:
         self.app.hud.log("Mission Started. Searching...")
 
     def tick(self, dt: float) -> None:
-        if self.state != MissionState.SEARCHING:
-            return
+        if self.state == MissionState.SEARCHING:
+            self.time_elapsed += dt
+            if self.time_elapsed >= self.time_budget:
+                self._complete("timeout")
+                return
 
-        self.time_elapsed += dt
-        if self.time_elapsed >= self.time_budget:
-            self._complete("timeout")
-            return
-
-        # If the drone has no waypoints and isn't manually controlled, enqueue next cell
-        is_user_controlling = any(self.app.drone._keys.values())
-        if not is_user_controlling and not self.app.drone.has_waypoints() and self.current_cell is None:
-            self._enqueue_next_cell_sweep()
+            # If the drone has no waypoints and isn't manually controlled, enqueue next cell
+            is_user_controlling = any(self.app.drone._keys.values())
+            if not is_user_controlling and not self.app.drone.has_waypoints() and self.current_cell is None:
+                self._enqueue_next_cell_sweep()
+                
+        elif self.state == MissionState.FOUND:
+            # Wait until the drone reaches the hover waypoint, then complete.
+            if not self.app.drone.has_waypoints():
+                self._complete("found")
 
     def on_waypoint_reached(self) -> None:
         """Called by App.update when a waypoint is popped."""
-        if self.current_cell is not None:
+        # Only decrement sweep counters if we are actively searching.
+        if self.state == MissionState.SEARCHING and self.current_cell is not None:
             self.sweep_waypoints_remaining -= 1
             if self.sweep_waypoints_remaining <= 0:
                 r, c = self.current_cell
@@ -72,9 +82,11 @@ class MissionController:
                 print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited.")
                 self.current_cell = None
 
-
     def _complete(self, outcome: str) -> None:
+        """End the mission, clear the drone's queue, and show the review UI."""
         self.state = MissionState.COMPLETED
+
+        # Stop the drone immediately — no more waypoint chasing.
         self.app.drone.clear_waypoints()
         self.app._sync_destination_from_queue()
 
@@ -83,16 +95,35 @@ class MissionController:
             outcome=outcome,
             duration=self.time_elapsed,
         ))
-        self.app.hud.log(f"Mission ended: {label} ({self.time_elapsed:.1f}s)")
+        self.app.hud.log(f"Mission ended — {label} ({self.time_elapsed:.1f}s)")
 
     # ------------------------------------------------------------------
     # EVENT HANDLERS
     # ------------------------------------------------------------------
 
     def _on_person_detected(self, event: PersonDetected) -> None:
-        if self.state == MissionState.SEARCHING:
-            self.state = MissionState.FOUND
-            self._complete("found")
+        """Triggered by the camera sensor. Stops search and flies to hover."""
+        if self.state != MissionState.SEARCHING:
+            return
+            
+        self.state = MissionState.FOUND
+        self.app.hud.log("Person found! Flying to hover position...")
+        
+        # 1. Stop the search algorithm
+        self.current_cell = None
+        self.sweep_waypoints_remaining = 0
+        
+        # 2. Clear the current search queue
+        self.app.drone.clear_waypoints()
+        
+        # 3. Make a waypoint directly above the person
+        hover_z = event.position.z + self.drone_agl
+        hover_wp = (event.position.x, event.position.y, hover_z)
+        
+        # 4. Enqueue the hover waypoint
+        self.app.drone.enqueue_waypoint(hover_wp)
+        self.app._sync_destination_from_queue()
+        self.app.waypoint_markers.refresh(self.app.drone.waypoints)
 
     def _on_guidance_received(self, e: GuidanceReceived) -> None:
         min_x, max_x, min_y, max_y = e.bounds

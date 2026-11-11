@@ -33,7 +33,7 @@ from debug.controller import DebugController
 from world.world import World
 from flight.drone import Drone
 from mission.mission_log import MissionLog
-from mission.mission_controller import MissionController
+from mission.mission_controller import MissionController, MissionState
 from sensing.camera_sensor import CameraSensor
 from sensing.lidar import LidarController
 from ui.hud import HUD
@@ -396,12 +396,12 @@ class App(ShowBase):
             not self.navigation_paused
             and not is_user_controlling
             and not self.lidar.avoidance_active
-            and self.mission.state.value == "searching" # Don't pop waypoints if mission is over
+            and self.mission.state in (MissionState.SEARCHING, MissionState.FOUND) # <── New condition
         ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
                 popped = True
-                self.mission.on_waypoint_reached() # Tell mission controller a waypoint popped
+                self.mission.on_waypoint_reached()
 
         if popped:
             self._sync_destination_from_queue()
