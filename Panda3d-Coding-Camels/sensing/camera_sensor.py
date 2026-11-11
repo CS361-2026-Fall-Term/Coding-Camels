@@ -34,7 +34,7 @@ class CameraSensor:
         self,
         app,
         fov=75.0,
-        pitch=-45.0,
+        pitch=-90.0,
         near=0.1,
         far=100.0,
         scan_interval=0.10,
@@ -180,10 +180,10 @@ class CameraSensor:
         self.detection_rig.setPos(self.app.render, drone.position)
         drone_h = drone.node.getH(self.app.render)
 
-        # Return to default (drone heading, -45 pitch) when operator isn't aiming.
+        # Return to default (drone heading, straight down) when not actively aiming.
         if not self._is_aiming and self._auto_aim_enabled:
             yaw_target = drone_h
-            pitch_target = self._default_pitch
+            pitch_target = self._default_pitch  # This is now -90.0
 
             yaw_diff = _shortest_angle_diff(yaw_target, self._aim_yaw)
             pitch_diff = pitch_target - self._aim_pitch
@@ -205,17 +205,6 @@ class CameraSensor:
 
         # Pitch bound (absolute): -90 (straight down) to +30 (slightly up).
         self._aim_pitch = max(-90.0, min(30.0, self._aim_pitch))
-
-        self.detection_rig.setHpr(self.app.render, self._aim_yaw, self._aim_pitch, 0)
-
-    def set_pitch_override(self, pitch):
-        """Force the rig to a specific pitch (e.g. -90 for straight down). Pass None to clear."""
-        self._pitch_override = pitch
-
-# In _update_rig_pose, right before the final setHpr:
-        if self._pitch_override is not None:
-            self._aim_pitch = self._pitch_override
-
         self.detection_rig.setHpr(self.app.render, self._aim_yaw, self._aim_pitch, 0)
 
     def _enumerate_candidates(self, world):

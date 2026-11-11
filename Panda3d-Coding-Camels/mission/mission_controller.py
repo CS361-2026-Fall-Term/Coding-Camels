@@ -86,7 +86,6 @@ class MissionController:
             return
             
         self.app.sighting_prompt.hide()
-        self.app.camera_sensor.set_pitch_override(None)
         self._prompt_shown = False
         self._complete("found")
 
@@ -96,7 +95,6 @@ class MissionController:
             return
             
         self.app.sighting_prompt.hide()
-        self.app.camera_sensor.set_pitch_override(None)
         self._prompt_shown = False
         self.state = MissionState.SEARCHING
         self.app.hud.log("Sighting denied. Resuming search.")
@@ -139,9 +137,6 @@ class MissionController:
         self.state = MissionState.AWAITING_CONFIRMATION
         self._prompt_shown = False
         self.app.hud.log("Person detected! Flying to hover position...")
-        
-        # Force top-down camera view for confirmation
-        self.app.camera_sensor.set_pitch_override(-90.0)
         
         # Save current search progress in case of denial
         self._interrupted_cell = self.current_cell
