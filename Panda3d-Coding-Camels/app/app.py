@@ -42,12 +42,12 @@ from ui.camera_controller import CameraController
 from ui.minimap import Minimap
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
-from ui.review_view import ReviewView
-from ui.sighting_prompt import SightingPrompt
+from world.world import World
 from ui.lkp_screen import LKPScreen
 from ui.minimap_guidance import MinimapGuidance
 from ui.guidance_overlay import GuidanceOverlay
-
+from ui.review_view import ReviewView
+from ui.sighting_prompt import SightingPrompt
 
 import math
 
@@ -81,8 +81,8 @@ class App(ShowBase):
         self._setup_ui()
         self.taskMgr.add(self.update, "update")
 
+        self.mission = MissionController(self.events, self)
         self.mission.start_mission()
-
     # ------------------------------------------------------------------
     # Construction
     # ------------------------------------------------------------------
@@ -238,10 +238,6 @@ class App(ShowBase):
         self.guidance_overlay = GuidanceOverlay(self.minimap, self.events)
         self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
         self.review_view = ReviewView(self.events, on_restart=self._restart_simulation)
-        self.sighting_prompt = SightingPrompt(
-                on_confirm=self.mission.confirm_sighting,
-                on_deny=self.mission.deny_sighting
-                )
 
     def _restart_simulation(self):
         # For now, exiting the app is the cleanest way to fully reset state.
@@ -273,6 +269,7 @@ class App(ShowBase):
 
     def set_drone_agl(self, value):
         self._drone_agl = max(0.0, value)
+        self.mission.drone_agl = self._drone_agl
         self.mission.drone_agl = self._drone_agl
         terrain = self.world.terrain
         clearance = self._center_clearance()
@@ -362,10 +359,6 @@ class App(ShowBase):
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
         self.mission.tick(dt)
-        # Battery = fraction of the mission time budget still remaining.
-        # Clamped because dt can overshoot the budget by one frame.
-        remaining = 1.0 - (self.mission.time_elapsed / self.mission.time_budget)
-        self.hud.set_battery(remaining * 100.0)
 
         # 2. Run navigation and sensing
         destination = None if self.navigation_paused else DESTINATION_POSITION
@@ -392,6 +385,7 @@ class App(ShowBase):
                 position=det.position,
                 distance=det.distance,
                 confidence=1.0,
+
             ))
 
         self.world.terrain.clamp_drone(
@@ -409,12 +403,12 @@ class App(ShowBase):
             not self.navigation_paused
             and not is_user_controlling
             and not self.lidar.avoidance_active
-            and self.mission.state in (MissionState.SEARCHING, MissionState.AWAITING_CONFIRMATION)
+            and self.mission.state.value == "searching" # Don't pop waypoints if mission is over
         ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
                 popped = True
-                self.mission.on_waypoint_reached()
+                self.mission.on_waypoint_reached() # Tell mission controller a waypoint popped
 
         if popped:
             self._sync_destination_from_queue()

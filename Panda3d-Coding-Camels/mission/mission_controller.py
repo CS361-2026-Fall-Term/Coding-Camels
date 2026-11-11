@@ -21,6 +21,7 @@ class MissionState(Enum):
     SEARCHING = "searching"
     AWAITING_CONFIRMATION = "awaiting_confirmation"
     COMPLETED = "completed"
+    REVIEW = "review"
 
 
 class MissionController:
