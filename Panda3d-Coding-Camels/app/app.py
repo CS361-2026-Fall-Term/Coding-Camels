@@ -277,6 +277,7 @@ class App(ShowBase):
 
         self._drone_agl = value
         self.mission.drone_agl = self._drone_agl
+
         terrain = self.world.terrain
         clearance = self._center_clearance()
         for wp in self.drone.waypoints:
