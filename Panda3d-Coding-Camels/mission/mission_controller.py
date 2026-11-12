@@ -2,8 +2,12 @@
 from enum import Enum
 import math
 
-from app.events import EventBus, PersonDetected, GuidanceReceived, GuidanceApplied, MissionStarted, MissionCompleted
 from app.config import MISSION_TIME_BUDGET
+from app.events import (
+    EventBus, PersonDetected, GuidanceReceived, GuidanceApplied,
+    MissionStarted, MissionCompleted,
+)
+
 
 _LOG_LABELS = {
     "found": "Person Found",
@@ -11,32 +15,33 @@ _LOG_LABELS = {
     "exhausted": "All Cells Searched",
 }
 
+
 class MissionState(Enum):
     IDLE = "idle"
     SEARCHING = "searching"
-    FOUND = "found"
+    AWAITING_CONFIRMATION = "awaiting_confirmation"
     COMPLETED = "completed"
-    REVIEW = "review"
+
 
 class MissionController:
-    """Owns the mission lifecycle and search loop."""
-
     def __init__(self, events: EventBus, app):
         self.events = events
         self.app = app
         self.state = MissionState.IDLE
         
-        # Mission parameters
         self.time_budget = MISSION_TIME_BUDGET
         self.time_elapsed = 0.0
         self.drone_agl = 30.0
         
-        # Search state
         self.current_cell = None
         self.sweep_waypoints_remaining = 0
         self._priority_cells: set[tuple[int, int]] = set()
+
+        # Saved state for denying a sighting
+        self._interrupted_cell = None
+        self._interrupted_remaining = 0
+        self._prompt_shown = False
         
-        # Subscribe to events
         self.events.subscribe(PersonDetected, self._on_person_detected)
         self.events.subscribe(GuidanceReceived, self._on_guidance_received)
 
@@ -48,22 +53,25 @@ class MissionController:
         self.app.hud.log("Mission Started. Searching...")
 
     def tick(self, dt: float) -> None:
-        if self.state != MissionState.SEARCHING:
-            return
+        if self.state == MissionState.SEARCHING:
+            self.time_elapsed += dt
+            if self.time_elapsed >= self.time_budget:
+                self._complete("timeout")
+                return
 
-        self.time_elapsed += dt
-        if self.time_elapsed >= self.time_budget:
-            self._complete("timeout")
-            return
-
-        # If the drone has no waypoints and isn't manually controlled, enqueue next cell
-        is_user_controlling = any(self.app.drone._keys.values())
-        if not is_user_controlling and not self.app.drone.has_waypoints() and self.current_cell is None:
-            self._enqueue_next_cell_sweep()
+            is_user_controlling = any(self.app.drone._keys.values())
+            if not is_user_controlling and not self.app.drone.has_waypoints() and self.current_cell is None:
+                self._enqueue_next_cell_sweep()
+                
+        elif self.state == MissionState.AWAITING_CONFIRMATION:
+            # Once the drone arrives at the hover waypoint, show the prompt.
+            if not self.app.drone.has_waypoints() and not self._prompt_shown:
+                self.app.sighting_prompt.show()
+                self._prompt_shown = True
 
     def on_waypoint_reached(self) -> None:
         """Called by App.update when a waypoint is popped."""
-        if self.current_cell is not None:
+        if self.state == MissionState.SEARCHING and self.current_cell is not None:
             self.sweep_waypoints_remaining -= 1
             if self.sweep_waypoints_remaining <= 0:
                 r, c = self.current_cell
@@ -72,6 +80,39 @@ class MissionController:
                 print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited.")
                 self.current_cell = None
 
+    def confirm_sighting(self) -> None:
+        """Operator confirmed the person. End the mission successfully."""
+        if self.state != MissionState.AWAITING_CONFIRMATION:
+            return
+            
+        self.app.sighting_prompt.hide()
+        self._prompt_shown = False
+        self._complete("found")
+
+    def deny_sighting(self) -> None:
+        """Operator denied the sighting. Resume the interrupted search."""
+        if self.state != MissionState.AWAITING_CONFIRMATION:
+            return
+            
+        self.app.sighting_prompt.hide()
+        self._prompt_shown = False
+        self.state = MissionState.SEARCHING
+        self.app.hud.log("Sighting denied. Resuming search.")
+
+        # Restore the interrupted cell sweep
+        if self._interrupted_cell is not None:
+            self.current_cell = self._interrupted_cell
+            r, c = self.current_cell
+            sweep_waypoints = self.app.probability_map.get_cell_sweep_waypoints(
+                r, c, self.app.world.terrain, self.drone_agl)
+            self.sweep_waypoints_remaining = len(sweep_waypoints)
+            for wp in sweep_waypoints:
+                self.app.drone.enqueue_waypoint(wp)
+            self.app._sync_destination_from_queue()
+            self.app.waypoint_markers.refresh(self.app.drone.waypoints)
+        else:
+            # If we were between cells, just grab the next one
+            self._enqueue_next_cell_sweep()
 
     def _complete(self, outcome: str) -> None:
         self.state = MissionState.COMPLETED
@@ -83,18 +124,44 @@ class MissionController:
             outcome=outcome,
             duration=self.time_elapsed,
         ))
-        self.app.hud.log(f"Mission ended: {label} ({self.time_elapsed:.1f}s)")
+        self.app.hud.log(f"Mission ended — {label} ({self.time_elapsed:.1f}s)")
 
     # ------------------------------------------------------------------
     # EVENT HANDLERS
     # ------------------------------------------------------------------
 
     def _on_person_detected(self, event: PersonDetected) -> None:
-        if self.state == MissionState.SEARCHING:
-            self.state = MissionState.FOUND
-            self._complete("found")
+        if self.state != MissionState.SEARCHING:
+            return
+            
+        self.state = MissionState.AWAITING_CONFIRMATION
+        self._prompt_shown = False
+        self.app.hud.log("Person detected! Flying to hover position...")
+        
+        # Save current search progress in case of denial
+        self._interrupted_cell = self.current_cell
+        self._interrupted_remaining = self.sweep_waypoints_remaining
+        
+        # Stop the search algorithm
+        self.current_cell = None
+        self.sweep_waypoints_remaining = 0
+        self.app.drone.clear_waypoints()
+        
+        # Enqueue hover waypoint
+        hover_z = event.position.z + self.drone_agl
+        hover_wp = (event.position.x, event.position.y, hover_z)
+        self.app.drone.enqueue_waypoint(hover_wp)
+        self.app._sync_destination_from_queue()
+        self.app.waypoint_markers.refresh(self.app.drone.waypoints)
 
     def _on_guidance_received(self, e: GuidanceReceived) -> None:
+        # Don't accept guidance while the mission isn't actively searching.
+        # A prompt is up (AWAITING_CONFIRMATION) or the mission is over
+        # (COMPLETED) — redirecting the drone would break the current flow.
+        if self.state != MissionState.SEARCHING:
+            self.app.hud.log(f"Guidance ignored — mission is {self.state.value}")
+            return
+
         min_x, max_x, min_y, max_y = e.bounds
         cells = self.app.probability_map.cells_in_bounds(min_x, max_x, min_y, max_y)
         if not cells:
@@ -103,7 +170,7 @@ class MissionController:
 
         if e.kind == "exclude_region":
             self.app.probability_map.zero_cells(cells)
-            self._priority_cells.difference_update(cells)
+            self._priority_cells.difference_update(cells)   # exclusion wins
 
             if self.current_cell is not None:
                 r, c = self.current_cell
@@ -114,11 +181,11 @@ class MissionController:
         elif e.kind == "priority_area":
             self._priority_cells.update(cells)
 
+            # Redirect now, unless we're already sweeping a priority cell.
             redirect = True
             if self.current_cell is not None:
                 r, c = self.current_cell
                 redirect = (c, r) not in self._priority_cells
-            
             if redirect:
                 self._abandon_current_sweep()
                 self._enqueue_next_cell_sweep()
@@ -136,7 +203,6 @@ class MissionController:
     # ------------------------------------------------------------------
 
     def _abandon_current_sweep(self) -> None:
-        """Drop the in-progress sweep without marking its cell visited."""
         while self.app.drone.has_waypoints():
             self.app.drone.advance_waypoint()
         self.current_cell = None
@@ -155,9 +221,6 @@ class MissionController:
             r, c, self.app.world.terrain, self.drone_agl)
         self.sweep_waypoints_remaining = len(sweep_waypoints)
 
-        tag = "PRIORITY " if (c, r) in self._priority_cells else ""
-        print(f"[Mission] Routing drone to {tag}cell ({r}, {c}) with {len(sweep_waypoints)} waypoints.")
-
         for wp in sweep_waypoints:
             self.app.drone.enqueue_waypoint(wp)
 
@@ -165,7 +228,6 @@ class MissionController:
         self.app.waypoint_markers.refresh(self.app.drone.waypoints)
 
     def _pick_next_cell(self) -> tuple[int, int] | None:
-        """Return (row, col) of the next cell to sweep, or None if done."""
         if self._priority_cells:
             p = self.app.drone.position
             def dist(cell):

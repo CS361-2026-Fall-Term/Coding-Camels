@@ -11,6 +11,7 @@ loadPrcFileData("", "model-cache-textures #f")
 from app.config import (
     CAMERA_OFFSET,
     DEFAULT_SENSOR_FOV,
+    DEFAULT_SENSOR_PITCH,
     FIRST_PERSON_FAR,
     SENSOR_RETURN_SPEED,
     STARTING_POSITION,
@@ -33,7 +34,7 @@ from debug.controller import DebugController
 from world.world import World
 from flight.drone import Drone
 from mission.mission_log import MissionLog
-from mission.mission_controller import MissionController
+from mission.mission_controller import MissionController, MissionState
 from sensing.camera_sensor import CameraSensor
 from sensing.lidar import LidarController
 from ui.hud import HUD
@@ -42,6 +43,7 @@ from ui.minimap import Minimap
 from ui.waypoint_entry import WaypointEntry
 from ui.waypoint_markers import WaypointMarkers
 from ui.review_view import ReviewView
+from ui.sighting_prompt import SightingPrompt
 from ui.lkp_screen import LKPScreen
 from ui.minimap_guidance import MinimapGuidance
 from ui.guidance_overlay import GuidanceOverlay
@@ -75,11 +77,12 @@ class App(ShowBase):
         self._setup_obstacles()            # spawns world.obstacles
         self._setup_debug()                # ← after obstacles, so world.obstacles exists
         self._setup_camera_controller()    # ← after debug, so self.debug exists
+        self.mission = MissionController(self.events, self)
         self._setup_ui()
         self.taskMgr.add(self.update, "update")
 
-        self.mission = MissionController(self.events, self)
         self.mission.start_mission()
+
     # ------------------------------------------------------------------
     # Construction
     # ------------------------------------------------------------------
@@ -172,6 +175,7 @@ class App(ShowBase):
         self.camera_sensor = CameraSensor(
             self,
             fov=DEFAULT_SENSOR_FOV,
+            pitch=DEFAULT_SENSOR_PITCH,
             far=FIRST_PERSON_FAR,
             return_speed=SENSOR_RETURN_SPEED,
         )
@@ -234,6 +238,10 @@ class App(ShowBase):
         self.guidance_overlay = GuidanceOverlay(self.minimap, self.events)
         self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
         self.review_view = ReviewView(self.events, on_restart=self._restart_simulation)
+        self.sighting_prompt = SightingPrompt(
+                on_confirm=self.mission.confirm_sighting,
+                on_deny=self.mission.deny_sighting
+                )
 
     def _restart_simulation(self):
         # For now, exiting the app is the cleanest way to fully reset state.
@@ -401,12 +409,12 @@ class App(ShowBase):
             not self.navigation_paused
             and not is_user_controlling
             and not self.lidar.avoidance_active
-            and self.mission.state.value == "searching" # Don't pop waypoints if mission is over
+            and self.mission.state in (MissionState.SEARCHING, MissionState.AWAITING_CONFIRMATION)
         ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
                 popped = True
-                self.mission.on_waypoint_reached() # Tell mission controller a waypoint popped
+                self.mission.on_waypoint_reached()
 
         if popped:
             self._sync_destination_from_queue()
