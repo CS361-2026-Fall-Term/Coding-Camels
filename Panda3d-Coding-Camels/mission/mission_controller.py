@@ -80,7 +80,11 @@ class MissionController:
                 self.app.probability_map.mark_visited(c, r)
                 self._priority_cells.discard((c, r))
                 print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited.")
+                self.app.probability_map.searched_cells_count += 1
+                print(f"[Mission] Total searched cells: {self.app.probability_map.searched_cells_count}")
                 self.current_cell = None
+                self.app.hud.set_searched_cells_count(self.app.probability_map.searched_cells_count)
+
 
     def confirm_sighting(self) -> None:
         """Operator confirmed the person. End the mission successfully."""

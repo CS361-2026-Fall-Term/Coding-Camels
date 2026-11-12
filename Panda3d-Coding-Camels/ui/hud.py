@@ -86,6 +86,17 @@ class HUD:
             align=TextNode.ALeft,
             mayChange=True,
         )
+        self._search_progress_label = OnscreenText(
+            text="Search Progress: 0/100",
+            parent=self._instructions_frame,
+            pos=(0.03, -0.7),
+            scale=0.04,
+            fg=(1, 1, 1, 1),        # green by default
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
         self._status_label = OnscreenText(
             text="",
             parent=self._instructions_frame,
@@ -197,6 +208,9 @@ class HUD:
 
     def set_drone_agl(self, value):
         self._agl_label.setText(f"Target AGL: {value:.1f}")
+
+    def set_searched_cells_count(self, searched, total=100):
+        self._search_progress_label.setText(f"Cells Searched: {searched} / {total}")
 
     def set_battery(self, percent):
         """Show remaining mission time as a battery percentage (0–100).
