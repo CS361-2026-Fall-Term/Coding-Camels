@@ -238,7 +238,11 @@ class App(ShowBase):
 
         self.guidance_overlay = GuidanceOverlay(self.minimap, self.events)
         self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
-        self.review_view = ReviewView(self.events, on_restart=self._restart_simulation)
+        self.review_view = ReviewView(
+                events=self.events, 
+                on_restart=self._restart_simulation,
+                mission_log=self.mission_log, # Add this
+                )
         self.sighting_prompt = SightingPrompt(
                 on_confirm=self.mission.confirm_sighting,
                 on_deny=self.mission.deny_sighting
