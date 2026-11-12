@@ -2,7 +2,8 @@
 from panda3d.core import (
     Vec3, Vec4, Point3, Material,
     CollisionNode, CollisionRay, CollisionTraverser, CollisionHandlerQueue,
-    BitMask32, Filename, NodePath, CollisionBox,
+    BitMask32, Filename, NodePath, CollisionBox, SamplerState, TextureStage,
+    TexGenAttrib,
 )
 from world.ground_collision import GroundHeightIndex
 from world.map_selection import MAP_SIZE_M, SPLIT_OBJECT_HORIZONTAL_FACTOR
@@ -80,6 +81,30 @@ class Terrain:
             mat.setSpecular(Vec4(0, 0, 0, 1))
             mat.setShininess(0)
             self.terrain_node.setMaterial(mat, 1)
+
+
+
+        # Load the grass texture and set it to tile across the mesh.
+        grass_tex = loader.loadTexture("assets/textures/grass.png")
+        grass_tex.setWrapU(SamplerState.WM_repeat)
+        grass_tex.setWrapV(SamplerState.WM_repeat)
+
+        self.terrain_node.setTexture(grass_tex)
+
+        # Generate UVs from each vertex's world XZ position.
+        stage = TextureStage.getDefault()
+        self.terrain_node.setTexGen(stage, TexGenAttrib.MWorldPosition)
+        self.terrain_node.setTexProjector(stage, self.render, self.terrain_node)
+        # params: numbers = how many tiles per meter world space. 1 = 1 tile per m^2
+        self.terrain_node.setTexScale(stage, 0.5, 0.5) 
+
+        # Lighten the material — the current dark-green tint would muddy the texture.
+        mat.setAmbient(Vec4(0.6, 0.6, 0.6, 1))
+        mat.setDiffuse(Vec4(0.8, 0.8, 0.8, 1))
+        mat.setSpecular(Vec4(0, 0, 0, 1))
+        mat.setShininess(0)
+        self.terrain_node.setMaterial(mat, 1)
+
 
         if not self.roads_node.isEmpty():
             self.roads_node.set_collide_mask(CollisionNode.get_default_collide_mask())
