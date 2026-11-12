@@ -75,8 +75,17 @@ class HUD:
             align=TextNode.ALeft,
             mayChange=False,
         )
-
-        # Live status block below the key reference
+        self._battery_label = OnscreenText(
+            text="Battery Remaining: 100%",
+            parent=self._instructions_frame,
+            pos=(0.03, -0.76),
+            scale=0.04,
+            fg=(0.5, 1.0, 0.5, 1.0),        # green by default
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
         self._status_label = OnscreenText(
             text="",
             parent=self._instructions_frame,
@@ -188,6 +197,21 @@ class HUD:
 
     def set_drone_agl(self, value):
         self._agl_label.setText(f"Target AGL: {value:.1f}")
+
+    def set_battery(self, percent):
+        """Show remaining mission time as a battery percentage (0–100).
+
+        Color shifts from green to yellow to red as the budget depletes,
+        giving the operator a fast visual cue without reading the number.
+        """
+        pct = max(0.0, min(100.0, percent))
+        self._battery_label.setText(f"Battery Remaining: {pct:.0f}%")
+        if pct > 50:
+            self._battery_label.setFg((0.5, 1.0, 0.5, 1.0))
+        elif pct > 20:
+            self._battery_label.setFg((1.0, 0.9, 0.2, 1.0))
+        else:
+            self._battery_label.setFg((1.0, 0.35, 0.35, 1.0))
 
     def set_destination(self, wp):
         if wp is None:
