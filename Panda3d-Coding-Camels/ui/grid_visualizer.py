@@ -36,10 +36,10 @@ class GridVisualizer:
                 cell_max_x = cell_min_x + cell_width
 
                 # Query heights at corners for contour hugging (or default to 0.0)
-                z_tl = terrain.get_z(cell_min_x, cell_max_y) if terrain else 0.0
-                z_tr = terrain.get_z(cell_max_x, cell_max_y) if terrain else 0.0
-                z_bl = terrain.get_z(cell_min_x, cell_min_y) if terrain else 0.0
-                z_br = terrain.get_z(cell_max_x, cell_min_y) if terrain else 0.0
+                z_tl = (terrain.get_z(cell_min_x, cell_max_y) if terrain else 0.0) + 10.0
+                z_tr = (terrain.get_z(cell_max_x, cell_max_y) if terrain else 0.0) + 10.0
+                z_bl = (terrain.get_z(cell_min_x, cell_min_y) if terrain else 0.0) + 10.0
+                z_br = (terrain.get_z(cell_max_x, cell_min_y) if terrain else 0.0) + 10.0
 
                 # Lift slightly above terrain to prevent z-fighting
                 offset = 0.5

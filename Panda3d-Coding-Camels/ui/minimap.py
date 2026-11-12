@@ -1,6 +1,8 @@
 from panda3d.core import (
     WindowProperties, OrthographicLens, NodePath, Camera, PGTop,
     Point2, Point3, Vec3, Plane, MouseWatcher,
+    Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat,
+    GeomVertexWriter,
 )
 
 class Minimap:
@@ -34,6 +36,37 @@ class Minimap:
         self.camera.setPos(0, 0, center_z + 2500)
         self.camera.lookAt(base.render, 0, 0, center_z)
 
+
+    def create_drone_marker(self, main_camera_mask):
+        """Create a heading indicator shown on the minimap but not the main view."""
+        vertex_data = GeomVertexData(
+            "minimap-drone-marker", GeomVertexFormat.getV3(), Geom.UHStatic,
+        )
+        vertex = GeomVertexWriter(vertex_data, "vertex")
+        for point in ((0, 8, 0), (-5, -5, 0), (5, -5, 0)):
+            vertex.addData3f(*point)
+
+        triangles = GeomTriangles(Geom.UHStatic)
+        triangles.addVertices(0, 1, 2)
+        triangles.closePrimitive()
+
+        geometry = Geom(vertex_data)
+        geometry.addPrimitive(triangles)
+        marker_node = GeomNode("minimap-drone-marker")
+        marker_node.addGeom(geometry)
+
+        self._drone_marker = self.base.render.attachNewNode(marker_node)
+        self._drone_marker.setScale(3)
+        self._drone_marker.setColor(1.0, 0.2, 0.1, 1.0)
+        self._drone_marker.setLightOff()
+        self._drone_marker.setDepthTest(False)
+        self._drone_marker.setDepthWrite(False)
+        self._drone_marker.setBin("fixed", 50)
+        self._drone_marker.hide(main_camera_mask)
+
+    def update_drone_marker(self, drone):
+        self._drone_marker.setPos(drone.node.getPos(self.base.render))
+        self._drone_marker.setH(drone.node.getH(self.base.render))
 
 
     def _setup_2d_overlay(self):
