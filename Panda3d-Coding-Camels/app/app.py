@@ -20,6 +20,7 @@ from app.config import (
     DRONE_MOVE_SPEED,
     DRONE_YAW_SPEED,
     WAYPOINT_REACHED_RADIUS,
+    MIN_OPERATOR_AGL,
     DEFAULT_DRONE_AGL,
     DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
@@ -267,13 +268,22 @@ class App(ShowBase):
         self.hud.set_navigation_paused(self.navigation_paused)
 
     def set_drone_agl(self, value):
-        self._drone_agl = max(0.0, value)
+        
+        if value < MIN_OPERATOR_AGL:
+            self._report_operator_error(
+                f"AGL must be at least {MIN_OPERATOR_AGL}"
+            )
+            return
+
+        self._drone_agl = value
         self.mission.drone_agl = self._drone_agl
+
         terrain = self.world.terrain
         clearance = self._center_clearance()
         for wp in self.drone.waypoints:
             new_z = terrain.get_z(wp.x, wp.y) + clearance
             wp.setZ(new_z)
+
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
         self.hud.set_drone_agl(self._drone_agl)
@@ -351,16 +361,37 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     # Per frame
     # ------------------------------------------------------------------
+
     def update(self, task):
         dt = globalClock.getDt()
         previous_position = self.drone.node.getPos(self.render)
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
         self.mission.tick(dt)
-        # Battery = fraction of the mission time budget still remaining.
-        # Clamped because dt can overshoot the budget by one frame.
         remaining = 1.0 - (self.mission.time_elapsed / self.mission.time_budget)
         self.hud.set_battery(remaining * 100.0)
+
+        # 1b. Continuous terrain following. While searching autonomously,
+        # retarget the current waypoint's Z to (terrain under the drone + AGL).
+        # As the drone flies toward the waypoint's X,Y, its target Z tracks any
+        # incline or decline it crosses, so it climbs the hill instead of
+        # clipping into it. Skipped during manual flight, pause, and
+        # AWAITING_CONFIRMATION (where the drone must hold its hover position).
+        is_user_controlling = any(self.drone._keys.values())
+        if (
+            not is_user_controlling
+            and not self.navigation_paused
+            and self.mission.state == MissionState.SEARCHING
+            and self.drone.has_waypoints()
+        ):
+            wp = self.drone.current_waypoint
+            ground_z = self.world.terrain.get_z(
+                self.drone.position.x, self.drone.position.y,
+            )
+            target_z = ground_z + self._center_clearance()
+            if abs(wp.z - target_z) > 0.05:
+                wp.setZ(target_z)
+                DESTINATION_POSITION[2] = target_z
 
         # 2. Run navigation and sensing
         destination = None if self.navigation_paused else DESTINATION_POSITION
@@ -389,15 +420,18 @@ class App(ShowBase):
                 confidence=1.0,
             ))
 
+        # Physical safety floor only — AGL is enforced by waypoint Z tracking
+        # above, not by a hard clamp here. Using 0.05 instead of _drone_agl
+        # fixes the "drone hovers above waypoints" bug: the hard clamp is now
+        # 25× lower than waypoint Z, so it can never push the drone past a
+        # target.
         self.world.terrain.clamp_drone(
             self.drone, self.drone_bottom_offset, self.drone_ground_radius,
-            self._drone_agl,
+            0.05,
         )
         blocked_obstacle = self.world.constrain_movement(previous_position)
         if blocked_obstacle is not None:
             self.lidar.report_movement_blocked(blocked_obstacle)
-
-        is_user_controlling = any(self.drone._keys.values())
 
         popped = False
         if (
