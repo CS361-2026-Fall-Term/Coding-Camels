@@ -35,6 +35,7 @@ class ProbabilityMap:
 
     def __init__(self, terrain=None, person_data=None, last_known_coords=None,
                  age=30, mobility_score=1.0):
+        self.searched_cells_count = 0
         width, length = 10, 10  # 10x10 grid
         half_width = TERRAIN_WIDTH / 2.0
         min_bound, max_bound = -half_width, half_width
