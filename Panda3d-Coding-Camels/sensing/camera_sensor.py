@@ -34,7 +34,7 @@ class CameraSensor:
         self,
         app,
         fov=75.0,
-        pitch=-45.0,
+        pitch=-90.0,
         near=0.1,
         far=100.0,
         scan_interval=0.10,
@@ -55,6 +55,7 @@ class CameraSensor:
         self._pitch_limit = pitch_limit
         self._fov_min = fov_min
         self._fov_max = fov_max
+        self._pitch_override = False
 
         # Aim state — world-absolute orientation of the sensor.
         self._aim_yaw = app.drone.node.getH(app.render)
@@ -179,10 +180,10 @@ class CameraSensor:
         self.detection_rig.setPos(self.app.render, drone.position)
         drone_h = drone.node.getH(self.app.render)
 
-        # Return to default (drone heading, -45 pitch) when operator isn't aiming.
+        # Return to default (drone heading, straight down) when not actively aiming.
         if not self._is_aiming and self._auto_aim_enabled:
             yaw_target = drone_h
-            pitch_target = self._default_pitch
+            pitch_target = self._default_pitch  # This is now -90.0
 
             yaw_diff = _shortest_angle_diff(yaw_target, self._aim_yaw)
             pitch_diff = pitch_target - self._aim_pitch
@@ -204,7 +205,6 @@ class CameraSensor:
 
         # Pitch bound (absolute): -90 (straight down) to +30 (slightly up).
         self._aim_pitch = max(-90.0, min(30.0, self._aim_pitch))
-
         self.detection_rig.setHpr(self.app.render, self._aim_yaw, self._aim_pitch, 0)
 
     def _enumerate_candidates(self, world):

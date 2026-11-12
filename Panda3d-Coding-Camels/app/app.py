@@ -11,6 +11,7 @@ loadPrcFileData("", "model-cache-textures #f")
 from app.config import (
     CAMERA_OFFSET,
     DEFAULT_SENSOR_FOV,
+    DEFAULT_SENSOR_PITCH,
     FIRST_PERSON_FAR,
     SENSOR_RETURN_SPEED,
     STARTING_POSITION,
@@ -19,6 +20,7 @@ from app.config import (
     DRONE_MOVE_SPEED,
     DRONE_YAW_SPEED,
     WAYPOINT_REACHED_RADIUS,
+    MIN_OPERATOR_AGL,
     DEFAULT_DRONE_AGL,
     DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
@@ -30,8 +32,10 @@ from mission.probability_map import ProbabilityMap
 from app.events import EventBus, MissionStarted, PersonDetected, GuidanceApplied, GuidanceReceived
 
 from debug.controller import DebugController
+from world.world import World
 from flight.drone import Drone
 from mission.mission_log import MissionLog
+from mission.mission_controller import MissionController, MissionState
 from sensing.camera_sensor import CameraSensor
 from sensing.lidar import LidarController
 from ui.hud import HUD
@@ -39,7 +43,8 @@ from ui.camera_controller import CameraController
 from ui.minimap import Minimap
 from ui.speed_and_AGL_input import SpeedAndAGLInput
 from ui.waypoint_markers import WaypointMarkers
-from world.world import World
+from ui.review_view import ReviewView
+from ui.sighting_prompt import SightingPrompt
 from ui.lkp_screen import LKPScreen
 from ui.minimap_guidance import MinimapGuidance
 from ui.guidance_overlay import GuidanceOverlay
@@ -59,8 +64,10 @@ class App(ShowBase):
         ShowBase.__init__(self)
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
-    def _launch_simulation(self, selection):
+    def _launch_simulation(self, selection, age, mobility_score):
         self.map_selection = selection
+        self.person_age = age
+        self.person_mobility_score = mobility_score
         self._setup_events()
         self._setup_lights()
         self._setup_world()
@@ -71,10 +78,11 @@ class App(ShowBase):
         self._setup_obstacles()            # spawns world.obstacles
         self._setup_debug()                # ← after obstacles, so world.obstacles exists
         self._setup_camera_controller()    # ← after debug, so self.debug exists
+        self.mission = MissionController(self.events, self)
         self._setup_ui()
         self.taskMgr.add(self.update, "update")
-        '''Testing event bus'''
-        self.events.emit(MissionStarted(scenario_name="search_mission"))
+
+        self.mission.start_mission()
 
     # ------------------------------------------------------------------
     # Construction
@@ -107,6 +115,8 @@ class App(ShowBase):
         self.probability_map = ProbabilityMap(
             terrain=self.world.terrain,
             last_known_coords=self.map_selection.local_xy,
+            age=self.person_age,
+            mobility_score=self.person_mobility_score,
         )
         # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
@@ -115,14 +125,6 @@ class App(ShowBase):
         person_x, person_y = self.probability_map.sample_person_position()
         self.world.initialize_person((person_x, person_y))
         print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
-
-        # Track current cell being searched
-        self.current_cell = None
-        self.sweep_waypoints_remaining_for_cell = 0
-
-        # self._enqueue_next_cell_sweep()
-        # self.droneCamera.lookAt(self.drone.node)
-
 
     def _setup_minimap(self):
         self.minimap = Minimap(self, self.world.terrain)
@@ -174,6 +176,7 @@ class App(ShowBase):
         self.camera_sensor = CameraSensor(
             self,
             fov=DEFAULT_SENSOR_FOV,
+            pitch=DEFAULT_SENSOR_PITCH,
             far=FIRST_PERSON_FAR,
             return_speed=SENSOR_RETURN_SPEED,
         )
@@ -189,6 +192,7 @@ class App(ShowBase):
 
     def _toggle_debug(self):
         self.debug.toggle()
+        self.waypoint_markers.set_visible(self.debug.enabled)
         self.hud.set_debug_enabled(self.debug.enabled)
 
     def _setup_debug(self):
@@ -234,10 +238,16 @@ class App(ShowBase):
 
         self.guidance_overlay = GuidanceOverlay(self.minimap, self.events)
         self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
-        self.events.subscribe(GuidanceReceived, self._on_guidance_received)
+        self.review_view = ReviewView(self.events, on_restart=self._restart_simulation)
+        self.sighting_prompt = SightingPrompt(
+                on_confirm=self.mission.confirm_sighting,
+                on_deny=self.mission.deny_sighting
+                )
 
-
-
+    def _restart_simulation(self):
+        # For now, exiting the app is the cleanest way to fully reset state.
+        # In the future, you can implement a proper teardown() and re-run _launch_simulation().
+        self.userExit()
 
     # ------------------------------------------------------------------
     # Navigation + Camera state
@@ -263,12 +273,21 @@ class App(ShowBase):
         self.hud.set_navigation_paused(self.navigation_paused)
 
     def set_drone_agl(self, value):
-        self._drone_agl = max(0.0, value)
+        if value < MIN_OPERATOR_AGL:
+            self._report_operator_error(
+                f"AGL must be at least {MIN_OPERATOR_AGL}"
+            )
+            return
+
+        self._drone_agl = value
+        self.mission.drone_agl = self._drone_agl
+
         terrain = self.world.terrain
         clearance = self._center_clearance()
         for wp in self.drone.waypoints:
             new_z = terrain.get_z(wp.x, wp.y) + clearance
             wp.setZ(new_z)
+
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
         self.hud.set_drone_agl(self._drone_agl)
@@ -303,92 +322,6 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     # Mission-facing state
     # ------------------------------------------------------------------
-    
-
-    def _pick_next_cell(self):
-        """Return (row, col) of the next cell to sweep, or None if done."""
-        if self._priority_cells:
-            p = self.drone.position
-
-            def dist(cell):
-                c, r = cell
-                x0, x1, y0, y1 = self.probability_map.cell_bounds(c, r)
-                return math.hypot((x0 + x1) / 2 - p.x, (y0 + y1) / 2 - p.y)
-
-            c, r = min(self._priority_cells, key=dist)   # nearest first
-            return r, c
-
-        r, c = self.probability_map.get_highest_probability_coords()
-        if self.probability_map.probability_of(c, r) <= 0.0:
-            return None
-        return r, c
-
-    def _enqueue_next_cell_sweep(self):
-        picked = self._pick_next_cell()
-        if picked is None:
-            print("[Mission] All cells searched. Search complete!")
-            return
-        r, c = picked
-
-        self.current_cell = (r, c)
-        sweep_waypoints = self.probability_map.get_cell_sweep_waypoints(
-            r, c, self.world.terrain, self._drone_agl)
-        self.sweep_waypoints_remaining_for_cell = len(sweep_waypoints)
-
-        tag = "PRIORITY " if (c, r) in self._priority_cells else ""
-        print(f"[Mission] Routing drone to {tag}cell ({r}, {c}) "
-              f"with {len(sweep_waypoints)} sweep waypoints.")
-
-        for wp in sweep_waypoints:
-            self.drone.enqueue_waypoint(wp)
-
-        self._sync_destination_from_queue()
-        self.waypoint_markers.refresh(self.drone.waypoints)
-
-    def _abandon_current_sweep(self):
-        """Drop the in-progress sweep without marking its cell visited."""
-        while self.drone.has_waypoints():
-            self.drone.advance_waypoint()
-        self.current_cell = None
-        self.sweep_waypoints_remaining_for_cell = 0
-
-    def _on_guidance_received(self, e: GuidanceReceived):
-        min_x, max_x, min_y, max_y = e.bounds
-        cells = self.probability_map.cells_in_bounds(min_x, max_x, min_y, max_y)
-        if not cells:
-            self.hud.log("Guidance ignored: selection covers no cells")
-            return
-
-        if e.kind == "exclude_region":
-            self.probability_map.zero_cells(cells)
-            self._priority_cells.difference_update(cells)   # exclusion wins
-
-            if self.current_cell is not None:
-                r, c = self.current_cell
-                if (c, r) in cells:
-                    self._abandon_current_sweep()
-                    self._enqueue_next_cell_sweep()
-
-        elif e.kind == "priority_area":
-            self._priority_cells.update(cells)
-
-            # Redirect now, unless we're already sweeping a priority cell.
-            if self.current_cell is None:
-                redirect = True
-            else:
-                r, c = self.current_cell
-                redirect = (c, r) not in self._priority_cells
-            if redirect:
-                self._abandon_current_sweep()
-                self._enqueue_next_cell_sweep()
-
-        regions = tuple(self.probability_map.cell_bounds(c, r) for c, r in cells)
-        self.events.emit(GuidanceApplied(
-            kind=e.kind,
-            effect_description=f"{len(cells)} cells",
-            regions=regions,
-        ))
-        self.hud.log(f"Guidance applied: {e.kind} ({len(cells)} cells)")
 
 
     def _sync_destination_from_queue(self):
@@ -450,17 +383,44 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     # Per frame
     # ------------------------------------------------------------------
-
     def update(self, task):
         dt = globalClock.getDt()
-
         previous_position = self.drone.node.getPos(self.render)
 
+        # 1. Tick the mission (handles timeouts and new cell sweeps)
+        self.mission.tick(dt)
+        # Battery = fraction of the mission time budget still remaining.
+        # Clamped because dt can overshoot the budget by one frame.
+        remaining = 1.0 - (self.mission.time_elapsed / self.mission.time_budget)
+        self.hud.set_battery(remaining * 100.0)
+
+        # 1b. Continuous terrain following. While searching autonomously,
+        # retarget the current waypoint's Z to (terrain under the drone + AGL).
+        # As the drone flies toward the waypoint's X,Y, its target Z tracks any
+        # incline or decline it crosses, so it climbs the hill instead of
+        # clipping into it. Skipped during manual flight, pause, and
+        # AWAITING_CONFIRMATION (where the drone must hold its hover position).
+        is_user_controlling = any(self.drone._keys.values())
+        if (
+            not is_user_controlling
+            and not self.navigation_paused
+            and self.mission.state == MissionState.SEARCHING
+            and self.drone.has_waypoints()
+        ):
+            wp = self.drone.current_waypoint
+            ground_z = self.world.terrain.get_z(
+                self.drone.position.x, self.drone.position.y,
+            )
+            target_z = ground_z + self._center_clearance()
+            if abs(wp.z - target_z) > 0.05:
+                wp.setZ(target_z)
+                DESTINATION_POSITION[2] = target_z
+
+        # 2. Run navigation and sensing
         destination = None if self.navigation_paused else DESTINATION_POSITION
         self.lidar.update(dt, destination)
         self.camera_controller.update(dt)
 
-        # Corridor visual: position at drone, aim along last scan direction
         self.debug.update_corridor(
             drone_pos=self.drone.position,
             scan_direction=self.lidar.last_scan_direction,
@@ -470,7 +430,6 @@ class App(ShowBase):
         scan = self.camera_sensor.scan(self.world, dt)
         self.debug.on_scan(scan)
 
-        # Emit PersonDetected once per unique person (matching HUD dedup)
         for det in scan.detections:
             if det.object_type != "person":
                 continue
@@ -481,56 +440,37 @@ class App(ShowBase):
             self.events.emit(PersonDetected(
                 position=det.position,
                 distance=det.distance,
-                confidence=1.0,   # placeholder until DetectabilityModel exists
+                confidence=1.0,
             ))
 
+        # Physical safety floor only — AGL is enforced by waypoint Z tracking
+        # above, not by a hard clamp here. Using 0.05 instead of _drone_agl
+        # fixes the "drone hovers above waypoints" bug: the hard clamp is now
+        # 25× lower than waypoint Z, so it can never push the drone past a
+        # target.
         self.world.terrain.clamp_drone(
-                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
-                self._drone_agl,
-                )
+            self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+            0.05,
+        )
         blocked_obstacle = self.world.constrain_movement(previous_position)
         if blocked_obstacle is not None:
             self.lidar.report_movement_blocked(blocked_obstacle)
-
-        is_user_controlling = any(self.drone._keys.values())
 
         popped = False
         if (
             not self.navigation_paused
             and not is_user_controlling
             and not self.lidar.avoidance_active
+            and self.mission.state in (MissionState.SEARCHING, MissionState.AWAITING_CONFIRMATION)
         ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
                 self.drone.advance_waypoint()
                 popped = True
-                
-                # Track cell waypoint completion
-                if self.current_cell is not None:
-                    self.sweep_waypoints_remaining_for_cell -= 1
-                    if self.sweep_waypoints_remaining_for_cell <= 0:
-                        r, c = self.current_cell
-                        self.probability_map.mark_visited(c, r)
-                        self._priority_cells.discard((c, r))
-                        print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited (probability set to 0.0).")
-                        self.current_cell = None
+                self.mission.on_waypoint_reached()
 
         if popped:
             self._sync_destination_from_queue()
             self.waypoint_markers.refresh(self.drone.waypoints)
-            
-            # If current cell sweep finished and drone queue is empty, trigger next cell sweep
-            if self.current_cell is None and not self.drone.has_waypoints() and not is_user_controlling:
-                self._enqueue_next_cell_sweep()
-
-        if (
-            not self.lidar.route_active
-            and not self.lidar.avoidance_active
-            and not is_user_controlling
-        ):
-            if not self.drone.has_waypoints():
-                self._enqueue_next_cell_sweep()
-                if not self.drone.has_waypoints():
-                    self.drone_is_done = True
 
         self.minimap_guidance.tick()
         self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
