@@ -3,7 +3,7 @@ Display-only: subscribes to GuidanceApplied."""
 
 from panda3d.core import CardMaker, LineSegs, TransparencyAttrib
 
-from app.events import EventBus, GuidanceApplied
+from app.events import EventBus, GuidanceApplied, GuidanceCleared, CellSweepCompleted
 
 # (fill rgba, outline rgba)
 _STYLES = {
@@ -16,9 +16,11 @@ class GuidanceOverlay:
     def __init__(self, minimap, bus: EventBus):
         self._minimap = minimap
         self._root = minimap.aspect2d.attachNewNode("guidance-overlay")
-        self._root.setBin("fixed", -1)
+        self._root.setBin("fixed", -2)
         self._cards = {}
         bus.subscribe(GuidanceApplied, self._on_applied)
+        bus.subscribe(GuidanceCleared, lambda e: self.clear())
+        bus.subscribe(CellSweepCompleted, self._on_cell_completed)
 
     def clear(self) -> None:
         for card in self._cards.values():
@@ -76,3 +78,10 @@ class GuidanceOverlay:
         holder.attachNewNode(ls.create())
 
         return holder
+
+    def _on_cell_completed(self, e: CellSweepCompleted) -> None:
+        """A searched cell is no longer pending, so drop its green card
+        and let the gray 'searched' box underneath show."""
+        card = self._cards.pop(e.bounds, None)
+        if card is not None:
+            card.removeNode()

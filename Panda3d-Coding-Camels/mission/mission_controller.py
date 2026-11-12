@@ -7,7 +7,8 @@ import math
 from app.config import MISSION_TIME_BUDGET
 from app.events import (
     EventBus, PersonDetected, GuidanceReceived, GuidanceApplied,
-    MissionStarted, MissionCompleted,
+    MissionStarted, MissionCompleted, CellSweepStarted, 
+    CellSweepCompleted, CellSweepAbandoned,
 )
 
 
@@ -82,6 +83,9 @@ class MissionController:
                 print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited.")
                 self.app.probability_map.searched_cells_count += 1
                 print(f"[Mission] Total searched cells: {self.app.probability_map.searched_cells_count}")
+                self.events.emit(CellSweepCompleted(             # <-- new
+                    col=c, row=r,
+                    bounds=self.app.probability_map.cell_bounds(c, r)))
                 self.current_cell = None
                 self.app.hud.set_searched_cells_count(self.app.probability_map.searched_cells_count)
 
@@ -211,6 +215,9 @@ class MissionController:
     def _abandon_current_sweep(self) -> None:
         while self.app.drone.has_waypoints():
             self.app.drone.advance_waypoint()
+        if self.current_cell is not None:
+            r, c = self.current_cell
+            self.events.emit(CellSweepAbandoned(col=c, row=r))
         self.current_cell = None
         self.sweep_waypoints_remaining = 0
 
@@ -223,6 +230,10 @@ class MissionController:
         r, c = picked
 
         self.current_cell = (r, c)
+        self.events.emit(CellSweepStarted(                       
+            col=c, row=r,
+            bounds=self.app.probability_map.cell_bounds(c, r)))
+
         sweep_waypoints = self.app.probability_map.get_cell_sweep_waypoints(
             r, c, self.app.world.terrain, self.drone_agl)
         self.sweep_waypoints_remaining = len(sweep_waypoints)
