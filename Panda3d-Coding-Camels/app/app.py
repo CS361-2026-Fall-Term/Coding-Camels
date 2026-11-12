@@ -2,7 +2,7 @@
 from direct.showbase.ShowBase import ShowBase
 from panda3d.core import (
     loadPrcFileData,
-    AmbientLight, DirectionalLight,
+    AmbientLight, DirectionalLight, BitMask32,
 )
 
 loadPrcFileData("", "model-cache-dir")
@@ -57,7 +57,8 @@ import math
 # Runtime state (mutated each frame). Not config.
 # ----------------------------------------------------------------------
 DESTINATION_POSITION = [0, 0, 0]
-
+MAIN_CAMERA_MASK = BitMask32.bit(0)
+MINIMAP_CAMERA_MASK = BitMask32.bit(1)
 
 class App(ShowBase):
     def __init__(self):
@@ -120,6 +121,7 @@ class App(ShowBase):
         )
         # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
+        self.grid_visualizer.root_node.hide(MAIN_CAMERA_MASK)
 
         # Place person based on the probability grid
         person_x, person_y = self.probability_map.sample_person_position()
@@ -128,6 +130,8 @@ class App(ShowBase):
 
     def _setup_minimap(self):
         self.minimap = Minimap(self, self.world.terrain)
+        self.cam.node().setCameraMask(MAIN_CAMERA_MASK)
+        self.minimap.camera.node().setCameraMask(MINIMAP_CAMERA_MASK)
         self.droneCamera = self.camera
 
     def _setup_drone(self):
@@ -166,6 +170,8 @@ class App(ShowBase):
                 self.drone, self.drone_bottom_offset, self.drone_ground_radius,
                 self._drone_agl,
                 )
+        self.minimap.create_drone_marker(MAIN_CAMERA_MASK)
+        self.minimap.update_drone_marker(self.drone)
 
     def _setup_camera(self):
         self.camLens.set_near_far(0.1, 50000)
@@ -476,6 +482,7 @@ class App(ShowBase):
             self._sync_destination_from_queue()
             self.waypoint_markers.refresh(self.drone.waypoints)
 
+        self.minimap.update_drone_marker(self.drone)
         self.minimap_guidance.tick()
         self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
         return task.cont

@@ -1,4 +1,6 @@
 """Mission controller — the state machine (KR-06, KR-08, KR-11)."""
+from __future__ import annotations
+
 from enum import Enum
 import math
 
@@ -227,7 +229,7 @@ class MissionController:
         self.app._sync_destination_from_queue()
         self.app.waypoint_markers.refresh(self.app.drone.waypoints)
 
-    def _pick_next_cell(self) -> tuple[int, int] | None:
+    def _pick_next_cell(self):
         if self._priority_cells:
             p = self.app.drone.position
             def dist(cell):
