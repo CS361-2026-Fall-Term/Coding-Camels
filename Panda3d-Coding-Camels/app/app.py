@@ -269,7 +269,6 @@ class App(ShowBase):
         self.hud.set_navigation_paused(self.navigation_paused)
 
     def set_drone_agl(self, value):
-        
         if value < MIN_OPERATOR_AGL:
             self._report_operator_error(
                 f"AGL must be at least {MIN_OPERATOR_AGL}"
