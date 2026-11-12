@@ -7,7 +7,7 @@ import random
 STARTING_POSITION = [-120.0, -120.0, 50.0]
 DRONE_SCALE = 0.5
 
-DRONE_MOVE_SPEED = 50.0        # units/sec, horizontal flight
+DRONE_MOVE_SPEED = 12.0        # units/sec, horizontal flight
 DRONE_ALTITUDE_SPEED = 12.0    # units/sec, vertical climb/descend
 DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 
