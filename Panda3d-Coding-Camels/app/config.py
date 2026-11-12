@@ -31,9 +31,10 @@ DEFAULT_DRONE_AGL = 30.0
 
 WAYPOINT_REACHED_RADIUS = 2.0
 
-# Legacy: waypoint snapping constant. Deprecated in favor of
-# DEFAULT_DRONE_AGL. Kept temporarily until the refactor completes.
-# TERRAIN_CLEARANCE = 100.0
+# Minimum operator-settable AGL. Below this, the input is rejected with a
+# HUD error rather than being clamped (so the operator knows they asked
+# for something invalid).
+MIN_OPERATOR_AGL = 5.0
 
 # ----------------------------------------------------------------------
 # Terrain
