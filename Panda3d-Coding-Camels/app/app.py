@@ -41,7 +41,7 @@ from sensing.lidar import LidarController
 from ui.hud import HUD
 from ui.camera_controller import CameraController
 from ui.minimap import Minimap
-from ui.waypoint_entry import WaypointEntry
+from ui.speed_and_AGL_input import SpeedAndAGLInput
 from ui.waypoint_markers import WaypointMarkers
 from ui.review_view import ReviewView
 from ui.sighting_prompt import SightingPrompt
@@ -227,10 +227,10 @@ class App(ShowBase):
                 drone_bottom_offset=self.drone_bottom_offset,   # ← new
                 )
         self.hud.set_drone_agl(self._drone_agl)          # ← initialize display
-        self.waypoint_entry = WaypointEntry(
+        self.speed_and_AGL_input = SpeedAndAGLInput(
                 base=self,
                 task_mgr=self.taskMgr,
-                on_submit=self._on_waypoint_submitted,
+                on_speed_change=self.set_drone_speed,
                 on_agl_change=self.set_drone_agl,
                 on_error=self._report_operator_error,   # ← new
                 )
@@ -296,6 +296,24 @@ class App(ShowBase):
         self.waypoint_markers.refresh(self.drone.waypoints)
         self.hud.set_drone_agl(self._drone_agl)
         self.hud.log(f"AGL set to {self._drone_agl:.1f}")
+
+    def set_drone_speed(self, value):
+        """Apply an operator-selected movement speed in the supported range."""
+        if not 5.0 <= value <= 20.0:
+            self._report_operator_error("Drone speed must be\nbetween 1 and 20.")
+            return
+
+        self.drone.MOVE_SPEED = value
+        self.lidar.speed = value
+        self.lidar.avoidance_speed = value
+        self.lidar.navigation.speed = value
+        self.lidar.planner.speed = value
+        self.lidar.planner.avoidance_speed = value
+        self.lidar.manual_stop_distance = max(
+            2.5, value * self.lidar.scan_interval * 2.0
+        )
+        self.lidar.navigation.manual_stop_distance = self.lidar.manual_stop_distance
+        self.hud.log(f"Drone speed set to {value:g}.")
 
     def _center_clearance(self):
         """Convert body-bottom AGL to drone-center clearance for snapping.
