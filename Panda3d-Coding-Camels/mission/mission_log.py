@@ -1,6 +1,6 @@
 """Mission log — records events for KR-11 post-mission review."""
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from app.events import (
     EventBus, PersonDetected, WaypointReached, ObstacleBlocked,
@@ -10,18 +10,11 @@ from app.events import (
 
 @dataclass
 class LogEntry:
-    timestamp: float
+    timestamp: float    # wall-clock epoch seconds from time.time()
     event: object
 
 
 class MissionLog:
-    """Subscribes to every meaningful event and appends them in order.
-
-    This is the full implementation — it's just event subscription and
-    a list. The review view (ui/review_view.py, not yet created) will
-    read `entries` after the mission completes.
-    """
-
     def __init__(self, events: EventBus):
         self.entries: list[LogEntry] = []
         for et in (
@@ -32,9 +25,25 @@ class MissionLog:
             events.subscribe(et, self._record)
 
     def _record(self, event) -> None:
-        print(f"[event] {event!r}") # Testing output, remove later. !r ignores formatting like \n
+        self.entries.append(LogEntry(timestamp=time.time(), event=event))
+        print(f"[{time.strftime('%H:%M:%S')}] {type(event).__name__}")
 
-        self.entries.append(LogEntry(
-            timestamp=time.perf_counter(),
-            event=event,
-        ))
+    def get_formatted_entries(self) -> list[str]:
+        """Return the log as a list of human-readable strings for the UI."""
+        formatted = []
+        for entry in self.entries:
+            # Convert epoch seconds to local time, format as HH:MM:SS
+            t = time.strftime("%H:%M:%S", time.localtime(entry.timestamp))
+            name = type(entry.event).__name__
+
+            if isinstance(entry.event, WaypointReached):
+                details = f"({entry.event.waypoint.x:.0f}, {entry.event.waypoint.y:.0f})"
+            elif isinstance(entry.event, GuidanceApplied):
+                details = f"{entry.event.kind} ({entry.event.effect_description})"
+            elif isinstance(entry.event, MissionCompleted):
+                details = f"Outcome: {entry.event.outcome}"
+            else:
+                details = ""
+
+            formatted.append(f"[{t}] {name} {details}".strip())
+        return formatted
