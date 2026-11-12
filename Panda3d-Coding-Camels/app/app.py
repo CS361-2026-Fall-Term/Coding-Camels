@@ -64,8 +64,10 @@ class App(ShowBase):
         ShowBase.__init__(self)
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
-    def _launch_simulation(self, selection):
+    def _launch_simulation(self, selection, age, mobility_score):
         self.map_selection = selection
+        self.person_age = age
+        self.person_mobility_score = mobility_score
         self._setup_events()
         self._setup_lights()
         self._setup_world()
@@ -113,6 +115,8 @@ class App(ShowBase):
         self.probability_map = ProbabilityMap(
             terrain=self.world.terrain,
             last_known_coords=self.map_selection.local_xy,
+            age=self.person_age,
+            mobility_score=self.person_mobility_score,
         )
         # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
@@ -188,6 +192,7 @@ class App(ShowBase):
 
     def _toggle_debug(self):
         self.debug.toggle()
+        self.waypoint_markers.set_visible(self.debug.enabled)
         self.hud.set_debug_enabled(self.debug.enabled)
 
     def _setup_debug(self):
@@ -268,6 +273,7 @@ class App(ShowBase):
         self.hud.set_navigation_paused(self.navigation_paused)
 
     def set_drone_agl(self, value):
+<<<<<<< HEAD
         
         if value < MIN_OPERATOR_AGL:
             self._report_operator_error(
@@ -278,6 +284,8 @@ class App(ShowBase):
         self._drone_agl = value
         self.mission.drone_agl = self._drone_agl
 
+=======
+>>>>>>> origin/missing-person-waypoint-pbi23
         terrain = self.world.terrain
         clearance = self._center_clearance()
         for wp in self.drone.waypoints:
@@ -361,13 +369,13 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     # Per frame
     # ------------------------------------------------------------------
-
     def update(self, task):
         dt = globalClock.getDt()
         previous_position = self.drone.node.getPos(self.render)
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
         self.mission.tick(dt)
+<<<<<<< HEAD
         remaining = 1.0 - (self.mission.time_elapsed / self.mission.time_budget)
         self.hud.set_battery(remaining * 100.0)
 
@@ -393,6 +401,8 @@ class App(ShowBase):
                 wp.setZ(target_z)
                 DESTINATION_POSITION[2] = target_z
 
+=======
+>>>>>>> origin/missing-person-waypoint-pbi23
         # 2. Run navigation and sensing
         destination = None if self.navigation_paused else DESTINATION_POSITION
         self.lidar.update(dt, destination)
@@ -427,7 +437,10 @@ class App(ShowBase):
         # target.
         self.world.terrain.clamp_drone(
             self.drone, self.drone_bottom_offset, self.drone_ground_radius,
+<<<<<<< HEAD
             0.05,
+=======
+>>>>>>> origin/missing-person-waypoint-pbi23
         )
         blocked_obstacle = self.world.constrain_movement(previous_position)
         if blocked_obstacle is not None:

@@ -7,7 +7,7 @@ import random
 STARTING_POSITION = [-120.0, -120.0, 50.0]
 DRONE_SCALE = 0.5
 
-DRONE_MOVE_SPEED = 12.0        # units/sec, horizontal flight
+DRONE_MOVE_SPEED = 50.0        # units/sec, horizontal flight
 DRONE_ALTITUDE_SPEED = 12.0    # units/sec, vertical climb/descend
 DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 
@@ -31,10 +31,13 @@ DEFAULT_DRONE_AGL = 30.0
 
 WAYPOINT_REACHED_RADIUS = 2.0
 
+<<<<<<< HEAD
 # Minimum operator-settable AGL. Below this, the input is rejected with a
 # HUD error rather than being clamped (so the operator knows they asked
 # for something invalid).
 MIN_OPERATOR_AGL = 5.0
+=======
+>>>>>>> origin/missing-person-waypoint-pbi23
 
 # ----------------------------------------------------------------------
 # Terrain
