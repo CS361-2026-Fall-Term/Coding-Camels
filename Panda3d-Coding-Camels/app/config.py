@@ -81,7 +81,7 @@ FIRST_PERSON_FAR = 200.0
 # -90.0 means straight down (nadir). The operator can still aim
 # up to +30 with the arrow keys, but the camera will return to
 # this angle when auto-aim is on and the keys are released.
-DEFAULT_SENSOR_PITCH = -90.0
+DEFAULT_SENSOR_PITCH = -45.0
 
 # Starting FOV for the detection lens (vertical degrees). The operator can
 # zoom in/out at runtime; this is the value they start at, and the value
