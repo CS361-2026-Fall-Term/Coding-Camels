@@ -78,10 +78,14 @@ Once the drone detects the missing person, the simulation ends and alerts Hubert
 `python, numpy, panda3d`
 
 ## Installation Instructions
-Use the following command to install Panda3D:
+Use the following command to install Panda3D and then NumPy:
 
    ```bash
    pip install panda3d
+   ```
+
+   ```bash
+   pip install numpy
    ```
 
 Clone the repository:
@@ -110,10 +114,13 @@ Activate the environment:
 source .venv/bin/activate
 ```
 
-Now you can install Panda3D to the environment:
+Now you can install Panda3D and NumPy to the environment:
 
 ```bash
 pip install panda3d
+```
+```bash
+pip install numpy
 ```
 
 If the terminal session is ended while the environment is active, it must be reactivated before the program will run.
