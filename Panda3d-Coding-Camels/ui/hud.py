@@ -44,7 +44,7 @@ class HUD:
     def _build_instructions_panel(self):
         self._instructions_frame = DirectFrame(
             frameColor=(0, 0, 0, 0.65),
-            frameSize=(0, 0.60, -1.30, 0),      # was -1.15
+            frameSize=(0, 0.70, -1.20, 0),
             pos=(0.02, 0, -0.02),
             parent=self.base.a2dTopLeft,
         )
@@ -78,7 +78,7 @@ class HUD:
         self._battery_label = OnscreenText(
             text="Battery Remaining: 100%",
             parent=self._instructions_frame,
-            pos=(0.03, -0.76),
+            pos=(0.03, -0.66),
             scale=0.04,
             fg=(0.5, 1.0, 0.5, 1.0),        # green by default
             shadow=(0, 0, 0, 0.8),
@@ -100,7 +100,7 @@ class HUD:
         self._status_label = OnscreenText(
             text="",
             parent=self._instructions_frame,
-            pos=(0.03, -0.83),
+            pos=(0.03, -0.75),
             scale=0.04,
             fg=(0.8, 1.0, 0.8, 1.0),
             shadow=(0, 0, 0, 0.8),
@@ -111,7 +111,7 @@ class HUD:
         self._agl_label = OnscreenText(  # ← new
            text="",                     # populated by set_drone_agl
            parent=self._instructions_frame,
-           pos=(0.03, -0.90),
+           pos=(0.03, -0.82),
            scale=0.04,
            fg=(0.8, 0.8, 1.0, 1.0),     # distinct color from status
            shadow=(0, 0, 0, 0.8),
@@ -122,7 +122,7 @@ class HUD:
         self._destination_label = OnscreenText(
             text="Destination: --",
             parent=self._instructions_frame,
-            pos=(0.03, -0.97),
+            pos=(0.03, -0.89),
             scale=0.04,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
@@ -133,7 +133,7 @@ class HUD:
         self._queue_label = OnscreenText(
             text="Queue: []",
             parent=self._instructions_frame,
-            pos=(0.03, -1.04),
+            pos=(0.03, -0.96),
             scale=0.04,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
@@ -145,14 +145,14 @@ class HUD:
     def _build_log_panel(self):
         self._log_frame = DirectFrame(
             frameColor=(0, 0, 0, 0.65),
-            frameSize=(0, 0.72, 0, 0.74),
-            pos=(0.02, 0, 0.02),
+            frameSize=(0, 0.72, 0, 0.70),
+            pos=(0.02, 0, 0.01),
             parent=self.base.a2dBottomLeft,
         )
         self._log_label = OnscreenText(
             text="",
             parent=self._log_frame,
-            pos=(0.03, 0.70),
+            pos=(0.03, 0.66),
             scale=0.035,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
