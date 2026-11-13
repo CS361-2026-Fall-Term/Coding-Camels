@@ -28,8 +28,12 @@ from app.config import (
 )
 from ui.grid_visualizer import GridVisualizer
 from mission.probability_map import ProbabilityMap
+
 # Events
-from app.events import EventBus, MissionStarted, PersonDetected, GuidanceApplied, GuidanceReceived
+from app.events import (EventBus, MissionStarted, PersonDetected,
+    GuidanceReceived, GuidanceApplied, GuidanceCleared,
+    CellSweepStarted, CellSweepCompleted, CellSweepAbandoned, 
+    )
 
 from debug.controller import DebugController
 from world.world import World
@@ -48,6 +52,7 @@ from ui.sighting_prompt import SightingPrompt
 from ui.lkp_screen import LKPScreen
 from ui.minimap_guidance import MinimapGuidance
 from ui.guidance_overlay import GuidanceOverlay
+from ui.search_progress_overlay import SearchProgressOverlay
 
 
 import math
@@ -242,6 +247,7 @@ class App(ShowBase):
                 )
         self.waypoint_markers = WaypointMarkers(self.render, self.loader)
 
+        self.search_progress = SearchProgressOverlay(self.minimap, self.events)
         self.guidance_overlay = GuidanceOverlay(self.minimap, self.events)
         self.minimap_guidance = MinimapGuidance(self.minimap, self.events)
         self.review_view = ReviewView(

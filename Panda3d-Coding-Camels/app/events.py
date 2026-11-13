@@ -74,6 +74,31 @@ class GuidanceApplied:
     effect_description: str
     regions: tuple = ()    # one (min_x, max_x, min_y, max_y) per affected cell
 
+@dataclass(frozen=True)
+class CellSweepStarted:
+    """The drone began sweeping a grid cell."""
+    col: int
+    row: int
+    bounds: tuple      # (min_x, max_x, min_y, max_y)
+
+@dataclass(frozen=True)
+class GuidanceCleared:
+    """The operator cleared all minimap guidance."""
+
+@dataclass(frozen=True)
+class CellSweepCompleted:
+    """The drone finished sweeping a grid cell."""
+    col: int
+    row: int
+    bounds: tuple
+
+
+@dataclass(frozen=True)
+class CellSweepAbandoned:
+    """A sweep was dropped before finishing (priority redirect or exclusion)."""
+    col: int
+    row: int
+
 
 # ----------------------------------------------------------------------
 # The bus
