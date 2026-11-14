@@ -2,6 +2,7 @@
 Drone speed and AGL entries in the bottom-right.
 """
 from direct.gui.DirectGui import DirectEntry, DirectButton, DirectFrame, DirectLabel
+from panda3d.core import Point3
 
 
 class SpeedAndAGLInput:
@@ -11,10 +12,11 @@ class SpeedAndAGLInput:
     panel style) and never overlaps the top-left instructions panel.
     """
 
-    MIN_SPEED = 1.0
-    MAX_SPEED = 20.0
+    MIN_SPEED = 5.0
+    MAX_SPEED = 50.0
 
     def __init__(self, base, task_mgr, on_speed_change, on_agl_change, on_error=None):
+        self.base = base
         self.task_mgr = task_mgr
         self.on_speed_change = on_speed_change
         self.on_agl_change = on_agl_change
@@ -29,17 +31,19 @@ class SpeedAndAGLInput:
 
         # Row 1: drone speed entry
         self.text = DirectLabel(
-            text="Drone Speed (5-20)", parent=self._frame,
+            text="Drone Speed (5-50)", parent=self._frame,
             pos=(-0.52, 0, 0.29),
             scale=0.045,
             text_fg=(1, 1, 1, 1),
             frameColor=(0, 0, 0, 0),
         )
         self.entry = DirectEntry(
-            scale=0.06, initialText="12", numLines=1, width=6,
+            scale=0.06, initialText="20", numLines=1, width=6,
             parent=self._frame, command=self._submit,
+            focusOutCommand=self._on_speed_focus_out,
         )
         self.entry.setPos(-0.68, 0, 0.19)
+        base.accept("mouse1", self._schedule_speed_blur)
         self.button = DirectButton(
             text=("Confirm",), scale=0.05,
             parent=self._frame, pos=(-0.12, 0, 0.18),
@@ -87,9 +91,36 @@ class SpeedAndAGLInput:
                 return
             self.on_speed_change(value)
         except ValueError:
-            self.on_error("Invalid speed. Enter a number from 1 to 20.")
+            self.on_error("Invalid speed. Enter a number from 5 to 50.")
 
     def _release_speed_focus(self, task):
         self.entry["focus"] = 0
         self.entry.guiItem.setFocus(False)
+        return task.done
+
+    def _on_speed_focus_out(self):
+        self.entry["focus"] = 0
+        self.entry.guiItem.setFocus(False)
+
+    def _schedule_speed_blur(self):
+        # DirectEntry does not consistently emit focus-out when the user
+        # clicks empty space, so check the click position after GUI dispatch.
+        self.task_mgr.remove("blur_speed_entry_after_click")
+        self.task_mgr.doMethodLater(
+            0.01, self._blur_speed_entry_after_click,
+            "blur_speed_entry_after_click",
+        )
+
+    def _blur_speed_entry_after_click(self, task):
+        watcher = self.base.mouseWatcherNode
+        if watcher.hasMouse():
+            mouse = watcher.getMouse()
+            local = self.entry.getRelativePoint(
+                self.base.aspect2d, Point3(mouse.x, 0, mouse.y),
+            )
+            left, right, bottom, top = self.entry.getBounds()
+            if left <= local.x <= right and bottom <= local.z <= top:
+                return task.done
+
+        self._on_speed_focus_out()
         return task.done

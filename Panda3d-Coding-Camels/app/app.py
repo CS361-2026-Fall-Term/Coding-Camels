@@ -311,8 +311,8 @@ class App(ShowBase):
 
     def set_drone_speed(self, value):
         """Apply an operator-selected movement speed in the supported range."""
-        if not 5.0 <= value <= 20.0:
-            self._report_operator_error("Drone speed must be\nbetween 1 and 20.")
+        if not 5.0 <= value <= 50.0:
+            self._report_operator_error("Drone speed must be\nbetween 5 and 50.")
             return
 
         self.drone.MOVE_SPEED = value
