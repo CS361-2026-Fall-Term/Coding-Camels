@@ -81,8 +81,7 @@ class App(ShowBase):
         self._setup_drone()
         self._setup_camera()
         self._setup_sensing()
-        self._setup_obstacles()            # spawns world.obstacles
-        self._setup_debug()                # ← after obstacles, so world.obstacles exists
+        self._setup_debug()
         self._setup_camera_controller()    # ← after debug, so self.debug exists
         self.mission = MissionController(self.events, self)
         self._setup_ui()
@@ -208,8 +207,6 @@ class App(ShowBase):
 
     def _setup_debug(self):
         self.debug = DebugController(self.render)
-        for obstacle in self.world.obstacles.obstacles:
-            self.debug.register_object(obstacle)
         self.debug.register_object(self.world.person.node)
         self.debug.attach_frustum(
             rig_np=self.camera_sensor.detection_rig,
@@ -217,13 +214,6 @@ class App(ShowBase):
         )
         self.debug.register_corridor(self.render, self.lidar)    # ← render, not drone.node
         self.accept("c", self._toggle_debug)
-
-    def _setup_obstacles(self):
-        self.world.spawn_obstacles(self, self.drone)
-        self.world.terrain.clamp_drone(
-                self.drone, self.drone_bottom_offset, self.drone_ground_radius,
-                self._drone_agl,
-                )
 
     def _setup_ui(self):
         self.drone.bind_keys(self)
@@ -401,7 +391,6 @@ class App(ShowBase):
     # ------------------------------------------------------------------
     def update(self, task):
         dt = globalClock.getDt()
-        previous_position = self.drone.node.getPos(self.render)
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
         self.mission.tick(dt)
@@ -468,10 +457,6 @@ class App(ShowBase):
             self.drone, self.drone_bottom_offset, self.drone_ground_radius,
             0.05,
         )
-        blocked_obstacle = self.world.constrain_movement(previous_position)
-        if blocked_obstacle is not None:
-            self.lidar.report_movement_blocked(blocked_obstacle)
-
         popped = False
         if (
             not self.navigation_paused
