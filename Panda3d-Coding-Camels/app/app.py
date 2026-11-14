@@ -123,6 +123,7 @@ class App(ShowBase):
             age=self.person_age,
             mobility_score=self.person_mobility_score,
         )
+        print("LKP local XY:", self.probability_map.lkp_x, self.probability_map.lkp_y)
         # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
         self.grid_visualizer.root_node.hide(MAIN_CAMERA_MASK)
