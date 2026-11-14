@@ -47,7 +47,6 @@ class ProbabilityMap:
             max_y_bound = terrain._bounds_max.y
         self._x_bounds = (min_bound, max_bound)
         self._y_bounds = (min_y_bound, max_y_bound)
-
         cell_width = (max_bound - min_bound) / width
         cell_height_span = (max_y_bound - min_y_bound) / length
         map_span = max(max_bound - min_bound, max_y_bound - min_y_bound)
@@ -65,7 +64,7 @@ class ProbabilityMap:
             lkp_x, lkp_y = last_known_coords
         else:
             lkp_x, lkp_y = 0.0, 0.0
-
+        self.lkp_x,   self.lkp_y = lkp_x, lkp_y
         # Step 2 & 3: Implement Robust Terrain Height Collection & Multi-Point Sub-Sampling for Roads & Buildings
         valid_heights = []
         cell_surface_map = {}
@@ -205,14 +204,23 @@ class ProbabilityMap:
         print("\n" + "="*60)
         print(" ASCII PROBABILITY HEATMAP (Low . -> High # / @)")
         print("="*60)
-        
+        print("     " + " ".join(f" C{c}" for c in range(width)))
+
         ramp = " .:-=+*#%@"
-        for row in final_probability_grid:
+        min_v = np.min(final_probability_grid)
+        max_v = np.max(final_probability_grid)
+        val_range = max(1e-5, max_v - min_v)
+
+        for r, row in enumerate(final_probability_grid):
             heatmap_row = []
-            for val in row:
-                idx = int(np.clip((val - np.min(final_probability_grid)) / (max(1e-5, np.max(final_probability_grid) - np.min(final_probability_grid))) * (len(ramp) - 1), 0, len(ramp) - 1))
-                heatmap_row.append(ramp[idx] * 3)
-            print(" ".join(heatmap_row))
+            for c, val in enumerate(row):
+                if val <= 0.0:
+                    char = "."
+                else:
+                    idx = int(np.clip((val - min_v) / val_range * (len(ramp) - 1), 0, len(ramp) - 1))
+                    char = ramp[idx]
+                heatmap_row.append(char * 3)
+            print(f"R{r}: " + " ".join(heatmap_row))
         print("="*60 + "\n")
 
     def probability_of(self, col, row) -> float:
@@ -269,11 +277,28 @@ class ProbabilityMap:
         return waypoints
 
     def sample_person_position(self) -> tuple[float, float]:
-        """Samples a person position weighted by the probability grid, with random sub-cell placement."""
+        """Samples a person position randomly from cells with probability greater than 0.1, heavily weighted by the probability grid."""
         grid_arr = np.array(self.grid)
         flat_probs = grid_arr.flatten()
-        flat_probs /= np.sum(flat_probs)
-        chosen_idx = np.random.choice(len(flat_probs), p=flat_probs)
+        
+        # Zero out any cell whose probability is <= 0.1 (so only cells > 0.1 can be chosen)
+        valid_mask = flat_probs > 0.1
+        if not np.any(valid_mask):
+            # Fallback if all cells are <= 0.1
+            valid_mask = np.ones_like(flat_probs, dtype=bool)
+            
+        filtered_probs = np.where(valid_mask, flat_probs, 0.0)
+        
+        # Apply power exponent to weight towards higher probability cells among valid ones
+        weighted_probs = np.power(filtered_probs, 8.0)
+        prob_sum = np.sum(weighted_probs)
+        if prob_sum <= 0:
+            weighted_probs = valid_mask.astype(float)
+            weighted_probs /= np.sum(weighted_probs)
+        else:
+            weighted_probs /= prob_sum
+            
+        chosen_idx = np.random.choice(len(flat_probs), p=weighted_probs)
         r, c = divmod(chosen_idx, grid_arr.shape[1])
         
         width, length = 10, 10
