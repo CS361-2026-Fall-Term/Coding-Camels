@@ -304,7 +304,7 @@ class LidarController:
     @property
     def last_scan_had_obstacle(self):
         """True if the most recent LIDAR scan detected any obstacle."""
-        return any(d.object_type in ("obstacle", "building") for d in self.last_detections)
+        return any(d.object_type == "building" for d in self.last_detections)
 
     def get_distance(self, detection):
         return detection.distance
@@ -415,9 +415,6 @@ class LidarController:
 
     def extract_obstacle_info(self, detections):
         return extract_obstacle_info(detections)
-
-    def report_movement_blocked(self, obstacle):
-        self.planner.report_movement_blocked(obstacle)
 
     # ------------------------------------------------------------------
     # DRONE MOVEMENT AND NAVIGATION

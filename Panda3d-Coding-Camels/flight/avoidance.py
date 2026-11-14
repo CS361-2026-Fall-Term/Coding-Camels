@@ -375,25 +375,9 @@ class AvoidancePlanner:
         return list(self.known_obstacles.values())
 
     def get_destination_blocking_obstacle(self, destination, obstacles):
-        from sensing.lidar import Detection
         horizontal_radius = self.get_drone_horizontal_clearance_radius()
         _, _, half_z = self.get_drone_half_dimensions()
         candidates = {detection.object: detection for detection in obstacles}
-        obstacle_manager = getattr(self.app, "obstacle_manager", None)
-        if obstacle_manager is not None:
-            for obstacle in obstacle_manager.obstacles:
-                if obstacle in candidates:
-                    continue
-                bounds = get_object_bounds(self.app.render, obstacle)
-                if bounds is None:
-                    continue
-                candidates[obstacle] = Detection(
-                    object=obstacle,
-                    object_type="obstacle",
-                    bounds=bounds,
-                    distance=math.inf,
-                    distance_is_estimated=True,
-                )
         for detection in candidates.values():
             extra_clearance = self.collision_clearance.get(detection.object, 0.0)
             horizontal_clearance = (
@@ -430,35 +414,6 @@ class AvoidancePlanner:
             f"({destination.x:.2f}, {destination.y:.2f}, {destination.z:.2f}); "
             f"it is occupied by obstacle '{obstacle.getName()}'. Enter a new destination."
         )
-
-    def report_movement_blocked(self, obstacle):
-        if any(self.app.drone._keys.values()) and not self.navigation.route_active:
-            return
-        bounds = get_object_bounds(self.app.render, obstacle)
-        if bounds is None:
-            return
-        self.collision_clearance[obstacle] = min(
-            self.collision_clearance.get(obstacle, 0.0)
-            + max(0.5, self.speed * self.scan_interval),
-            4.0,
-        )
-        from sensing.lidar import Detection
-        detection = Detection(
-            object=obstacle, object_type="obstacle", bounds=bounds,
-            distance=0.0, distance_is_estimated=True,
-        )
-        self.remember_obstacles([detection])
-        if self.navigation.route_active:
-            if self.navigation.route_index >= len(self.navigation.route):
-                return
-            goal = Point3(self.navigation.route[self.navigation.route_index])
-        elif self.avoidance_active and self.avoidance_target is not None:
-            goal = Point3(self.avoidance_target)
-        elif self.trip_destination is not None:
-            goal = Point3(self.trip_destination)
-        else:
-            return
-        self.start_avoidance(detection, goal, [detection])
 
     def start_avoidance(self, detection, target, obstacle_detections):
         current_pos = Point3(self.app.drone.node.getPos())
