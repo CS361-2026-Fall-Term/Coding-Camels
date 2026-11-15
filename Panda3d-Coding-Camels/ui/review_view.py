@@ -10,8 +10,8 @@ from app.events import EventBus, MissionCompleted
 
 _OUTCOME_LABELS = {
     "found":     "Person Found",
-    "timeout":   "Time Limit Reached",
-    "exhausted": "All Cells Searched",
+    "timeout":   "Battery Depleted",
+    "exhausted": "Search Area Exhausted",
 }
 _SUCCESS_OUTCOMES = {"found"}
 
@@ -78,20 +78,19 @@ class ReviewView:
         )
         self.log_text = None
 
-        # --- Restart Button ---
-        self.restart_btn = DirectButton(
-            text="Restart Mission",
-            text_scale=0.08,
-            text_fg=(1, 1, 1, 1),
-            text_pos=(0, -0.03),
-            frameColor=(0.12, 0.36, 0.58, 1),
-            frameSize=(-0.35, 0.35, -0.1, 0.1),
-            pos=(0, 0, -0.7),
-            parent=self.frame,
-            command=self._restart,
-            relief=1,
-        )
-        
+        self.quit_btn = DirectButton(
+                text="Quit",
+                text_scale=0.08,
+                text_fg=(1, 1, 1, 1),
+                text_pos=(0, -0.03),
+                frameColor=(0.5, 0.2, 0.2, 1),   # reddish so it reads as "exit"
+                frameSize=(-0.35, 0.35, -0.1, 0.1),
+                pos=(0, 0, -0.7),
+                parent=self.frame,
+                command=self._quit,
+                relief=1,
+        ) 
+
         self.frame.hide()
         events.subscribe(MissionCompleted, self._on_mission_completed)
 
@@ -126,6 +125,10 @@ class ReviewView:
         np = canvas.attachNewNode(text_node)
         np.setScale(0.04)
         np.setPos(-0.75, 0, 0.28)
+        np.setDepthTest(False)       
+        np.setDepthWrite(False)     
+        np.setBin("fixed", 100)    
+        np.setLightOff()
         self.log_text = np
 
         # Canvas height: each entry now occupies 2 rendered lines
@@ -136,6 +139,6 @@ class ReviewView:
         new_bottom = 0.35 - needed_height
         self.log_frame["canvasSize"] = (-0.8, 0.8, new_bottom, 0.35)
 
-    def _restart(self):
+    def _quit(self):
         self.frame.hide()
         self.on_restart()

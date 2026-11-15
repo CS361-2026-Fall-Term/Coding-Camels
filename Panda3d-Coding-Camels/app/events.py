@@ -27,13 +27,6 @@ class PersonDetected:
     distance: float
     confidence: float
 
-
-@dataclass(frozen=True)
-class WaypointReached:
-    """The drone arrived at its current waypoint."""
-    waypoint: Point3
-
-
 @dataclass(frozen=True)
 class ObstacleBlocked:
     """The drone's path was physically blocked by an obstacle."""
@@ -75,23 +68,22 @@ class GuidanceApplied:
     regions: tuple = ()    # one (min_x, max_x, min_y, max_y) per affected cell
 
 @dataclass(frozen=True)
-class CellSweepStarted:
-    """The drone began sweeping a grid cell."""
+class CellCleared:
+    """The drone finished sweeping a grid cell."""
     col: int
     row: int
-    bounds: tuple      # (min_x, max_x, min_y, max_y)
+    bounds: tuple
 
 @dataclass(frozen=True)
 class GuidanceCleared:
     """The operator cleared all minimap guidance."""
 
 @dataclass(frozen=True)
-class CellSweepCompleted:
-    """The drone finished sweeping a grid cell."""
+class CellSweepStarted:
+    """Drone started sweeping a cell"""
     col: int
     row: int
     bounds: tuple
-
 
 @dataclass(frozen=True)
 class CellSweepAbandoned:

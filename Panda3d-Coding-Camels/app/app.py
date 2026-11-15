@@ -21,6 +21,7 @@ from app.config import (
     DRONE_YAW_SPEED,
     WAYPOINT_REACHED_RADIUS,
     MIN_OPERATOR_AGL,
+    MAX_OPERATOR_AGL,
     DEFAULT_DRONE_AGL,
     DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
@@ -32,7 +33,7 @@ from mission.probability_map import ProbabilityMap
 # Events
 from app.events import (EventBus, MissionStarted, PersonDetected,
     GuidanceReceived, GuidanceApplied, GuidanceCleared,
-    CellSweepStarted, CellSweepCompleted, CellSweepAbandoned, 
+    CellSweepStarted, CellCleared, CellSweepAbandoned, 
     )
 
 from debug.controller import DebugController
@@ -247,9 +248,8 @@ class App(ShowBase):
                 mission_log=self.mission_log, # Add this
                 )
         self.sighting_prompt = SightingPrompt(
-                on_confirm=self.mission.confirm_sighting,
-                on_deny=self.mission.deny_sighting
-                )
+            on_confirm=self.mission.confirm_sighting,
+        )
 
     def _restart_simulation(self):
         # For now, exiting the app is the cleanest way to fully reset state.
@@ -283,6 +283,11 @@ class App(ShowBase):
         if value < MIN_OPERATOR_AGL:
             self._report_operator_error(
                 f"AGL must be at least {MIN_OPERATOR_AGL}"
+            )
+            return
+        if value > MAX_OPERATOR_AGL:
+            self._report_operator_error(
+                f"AGL must be at most {MAX_OPERATOR_AGL}"
             )
             return
 
@@ -332,7 +337,7 @@ class App(ShowBase):
 
 
     def _sync_destination_from_queue(self):
-        """Push the current destination and queue to the HUD."""
+        """Push the current waypoint Z and the current cell to the HUD."""
         global DESTINATION_POSITION
         wp = self.drone.current_waypoint
         if wp is not None:
@@ -340,8 +345,7 @@ class App(ShowBase):
         else:
             p = self.drone.position
             DESTINATION_POSITION = [p.x, p.y, p.z]
-        self.hud.set_destination(wp)
-        self.hud.set_queue(self.drone.waypoints)
+        self.hud.set_cell_target(self.mission.current_cell)
 
 
     def raise_current_waypoint(self, target_z):
@@ -350,16 +354,14 @@ class App(ShowBase):
         waypoint = self.drone.current_waypoint
         if waypoint is not None:
             waypoint.setZ(target_z)
-            DESTINATION_POSITION = [waypoint.x, waypoint.y, waypoint.z]
-            self.hud.set_destination(waypoint)
-            self.hud.set_queue(self.drone.waypoints)
+            self._sync_destination_from_queue()
             self.waypoint_markers.refresh(self.drone.waypoints)
         else:
             DESTINATION_POSITION = [
                 DESTINATION_POSITION[0], DESTINATION_POSITION[1], target_z,
             ]
-        self.hud.log(f"LIDAR: Raised waypoint to {target_z:.1f} m to clear a building.")
-        
+        self.hud.log(f"LIDAR: Raised waypoint to {target_z:.1f} m to clear a building.") 
+
     def _load_initial_route(self):
         """Populate the drone's waypoint queue with the default patrol."""
         for x, y in DEFAULT_ROUTE_XY:
@@ -399,6 +401,7 @@ class App(ShowBase):
         # Clamped because dt can overshoot the budget by one frame.
         remaining = 1.0 - (self.mission.time_elapsed / self.mission.time_budget)
         self.hud.set_battery(remaining * 100.0)
+        self.hud.set_remaining_area(self.probability_map.remaining_cells_percent())
 
         # 1b. Continuous terrain following. While searching autonomously,
         # retarget the current waypoint's Z to (terrain under the drone + AGL).
