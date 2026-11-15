@@ -22,6 +22,7 @@ MISSION_TIME_BUDGET = 300.0
 # See world/terrain.py::Terrain.snapped_waypoint.
 CELL_SWEEP_WAYPOINTS_COUNT = 5  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
 SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (meters)
+RAIN_SENSOR_RANGE_FACTOR = 0.5  # Reduce sensor detection range by half during rain
 
 # Waypoints / Altitude
 # ----------------------------------------------------------------------
@@ -75,7 +76,7 @@ CAMERA_OFFSET = (0, -50, 15)  # (x, y, z) relative to drone. (Left/Right, Forwar
 # ----------------------------------------------------------------------
 # Far plane for the detection lens. Controls detection range, first-person
 # render distance, and frustum wireframe extent.
-FIRST_PERSON_FAR = 200.0
+FIRST_PERSON_FAR = 30.0
 
 # Default resting pitch of the detection camera in degrees.
 # -90.0 means straight down (nadir). The operator can still aim
