@@ -36,7 +36,7 @@ class CameraSensor:
         fov=75.0,
         pitch=-90.0,
         near=0.1,
-        far=100.0,
+        far=30.0,
         scan_interval=0.10,
         object_types=("person",),
         fov_min=25.0,
