@@ -25,6 +25,8 @@ from app.config import (
     DEFAULT_ROUTE_XY,
     PERSON_X_POSITION,
     PERSON_Y_POSITION,
+    SENSOR_RANGE,
+    RAIN_SENSOR_RANGE_FACTOR,
 )
 from ui.grid_visualizer import GridVisualizer
 from mission.probability_map import ProbabilityMap
@@ -221,6 +223,8 @@ class App(ShowBase):
         self.drone.bind_keys(self)
         self.accept("t", self._toggle_navigation)
         self.accept("x", self._toggle_camera_auto_aim)
+        self.accept("r", self._toggle_rain)
+        self.accept("i", self._report_weather)
         self.accept("escape", self.userExit)
         self.hud = HUD(
                 base=self,
@@ -229,7 +233,9 @@ class App(ShowBase):
                 terrain_clearance=DEFAULT_DRONE_AGL,
                 drone_bottom_offset=self.drone_bottom_offset,   # ← new
                 )
-        self.hud.set_drone_agl(self._drone_agl)          # ← initialize display
+        self.hud.set_drone_agl(self._drone_agl)
+        self.hud.log("Weather: CLEAR")
+        
         self.speed_and_AGL_input = SpeedAndAGLInput(
                 base=self,
                 task_mgr=self.taskMgr,
@@ -279,6 +285,31 @@ class App(ShowBase):
         else:
             self.hud.log("Navigation resumed")
         self.hud.set_navigation_paused(self.navigation_paused)
+
+    def _toggle_rain(self):
+        """Toggle rain and update sensor detection ranges."""
+        self._set_raining(not self.is_raining)
+
+    def _report_weather(self):
+        """Report the current weather status to the operator."""
+        if self.is_raining:
+            self.hud.log("Weather report: It is raining.")
+        else:
+            self.hud.log("Weather report: It is not raining.")
+
+    def _set_raining(self, is_raining):
+        """Apply weather conditions to both sensors."""
+        self.is_raining = is_raining
+
+        if self.is_raining:
+            sensor_range = SENSOR_RANGE * RAIN_SENSOR_RANGE_FACTOR
+            self.hud.log("Weather changed: RAINING")
+        else:
+            sensor_range = SENSOR_RANGE
+            self.hud.log("Weather changed: CLEAR")
+
+        self.lidar.set_detection_range(sensor_range)
+        self.camera_sensor.set_raining(self.is_raining)
 
     def set_drone_agl(self, value):
         if value < MIN_OPERATOR_AGL:
