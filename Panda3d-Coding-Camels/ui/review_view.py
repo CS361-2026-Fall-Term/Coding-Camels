@@ -125,10 +125,6 @@ class ReviewView:
         np = canvas.attachNewNode(text_node)
         np.setScale(0.04)
         np.setPos(-0.75, 0, 0.28)
-        np.setDepthTest(False)       
-        np.setDepthWrite(False)     
-        np.setBin("fixed", 100)    
-        np.setLightOff()
         self.log_text = np
 
         # Canvas height: each entry now occupies 2 rendered lines
@@ -138,6 +134,8 @@ class ReviewView:
         needed_height = len(formatted_entries) * lines_per_entry * line_height + 0.1
         new_bottom = 0.35 - needed_height
         self.log_frame["canvasSize"] = (-0.8, 0.8, new_bottom, 0.35)
+        self.log_frame["verticalScroll_value"] = 0.0  # show top of canvas
+        self.log_frame["horizontalScroll_value"] = 0.0
 
     def _quit(self):
         self.frame.hide()
