@@ -93,6 +93,19 @@ class CameraSensor:
         self._last_result = ScanResult()
 
     # ------------------------------------------------------------------
+    # WEATHER API
+    # ------------------------------------------------------------------
+
+    def set_raining(self, is_raining):
+        """Reduce camera detection range by half during rain."""
+        if is_raining:
+            far = self._base_far_clip * 0.5
+        else:
+            far = self._base_far_clip
+
+        self.detection_lens.setNearFar(self._near_clip, far)
+
+    # ------------------------------------------------------------------
     # AIM + ZOOM API
     # ------------------------------------------------------------------
 
