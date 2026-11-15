@@ -142,7 +142,7 @@ class HUD:
             mayChange=True,
         )
 
-            self._weather_label = OnscreenText(
+        self._weather_label = OnscreenText(
             text="WEATHER: CLEAR",
             parent=self._instructions_frame,
             pos=(0.03, -1.03),
