@@ -68,7 +68,9 @@ class CameraSensor:
         self.detection_rig.setPos(app.render, app.drone.position)
 
         self.detection_lens = PerspectiveLens()
-        self.detection_lens.setNearFar(near, far)
+        self._near_clip = near
+        self._base_far_clip = far
+        self.detection_lens.setNearFar(self._near_clip, self._base_far_clip)
 
         w = app.win.getXSize()
         h = app.win.getYSize()
