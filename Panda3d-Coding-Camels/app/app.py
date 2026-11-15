@@ -71,6 +71,7 @@ class App(ShowBase):
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
     def _launch_simulation(self, selection, age, mobility_score):
+        self.is_raining = False
         self.map_selection = selection
         self.person_age = age
         self.person_mobility_score = mobility_score
