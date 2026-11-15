@@ -310,6 +310,7 @@ class App(ShowBase):
 
         self.lidar.set_detection_range(sensor_range)
         self.camera_sensor.set_raining(self.is_raining)
+        self.hud.set_weather_status(self.is_raining)
 
     def set_drone_agl(self, value):
         if value < MIN_OPERATOR_AGL:
