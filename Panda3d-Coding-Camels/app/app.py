@@ -234,7 +234,7 @@ class App(ShowBase):
                 drone_bottom_offset=self.drone_bottom_offset,   # ← new
                 )
         self.hud.set_drone_agl(self._drone_agl)
-        self.hud.log("Weather: CLEAR")
+        self.hud.set_weather_status(self.is_raining)
         
         self.speed_and_AGL_input = SpeedAndAGLInput(
                 base=self,
