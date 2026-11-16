@@ -131,6 +131,18 @@ class HUD:
             mayChange=True,
         )
 
+        self._weather_label = OnscreenText(
+            text="WEATHER: CLEAR",
+            parent=self._instructions_frame,
+            pos=(0.03, -1.03),
+            scale=0.04,
+            fg=(0.7, 0.9, 1.0, 1.0),
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
+
     def _build_log_panel(self):
         self._log_frame = DirectFrame(
             frameColor=(0, 0, 0, 0.65),
@@ -210,6 +222,17 @@ class HUD:
         """Display search progress as a countdown of remaining map area."""
         pct = max(0.0, min(100.0, percent))
         self._search_progress_label.setText(f"Remaining Area: {pct:.0f}%")
+    def set_weather_status(self, is_raining):
+        """Update the persistent weather indicator."""
+        if is_raining:
+            self._weather_label.setText("WEATHER: RAINING")
+            self._weather_label.setFg((1.0, 0.65, 0.65, 1.0))
+        else:
+            self._weather_label.setText("WEATHER: CLEAR")
+            self._weather_label.setFg((0.7, 0.9, 1.0, 1.0))
+
+    def set_searched_cells_count(self, searched, total=100):
+        self._search_progress_label.setText(f"Cells Searched: {searched} / {total}")
 
     def set_battery(self, percent):
         """Show remaining mission time as a battery percentage (0–100).

@@ -36,7 +36,7 @@ class CameraSensor:
         fov=75.0,
         pitch=-90.0,
         near=0.1,
-        far=100.0,
+        far=30.0,
         scan_interval=0.10,
         object_types=("person",),
         fov_min=25.0,
@@ -68,7 +68,9 @@ class CameraSensor:
         self.detection_rig.setPos(app.render, app.drone.position)
 
         self.detection_lens = PerspectiveLens()
-        self.detection_lens.setNearFar(near, far)
+        self._near_clip = near
+        self._base_far_clip = far
+        self.detection_lens.setNearFar(self._near_clip, self._base_far_clip)
 
         w = app.win.getXSize()
         h = app.win.getYSize()
@@ -89,6 +91,19 @@ class CameraSensor:
         self._traverser.addCollider(self._ray_np, self._queue)
 
         self._last_result = ScanResult()
+
+    # ------------------------------------------------------------------
+    # WEATHER API
+    # ------------------------------------------------------------------
+
+    def set_raining(self, is_raining):
+        """Reduce camera detection range by half during rain."""
+        if is_raining:
+            far = self._base_far_clip * 0.5
+        else:
+            far = self._base_far_clip
+
+        self.detection_lens.setNearFar(self._near_clip, far)
 
     # ------------------------------------------------------------------
     # AIM + ZOOM API
