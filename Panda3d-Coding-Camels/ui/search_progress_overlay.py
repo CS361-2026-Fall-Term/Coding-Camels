@@ -4,7 +4,7 @@ Display-only: subscribes to the Cell* events and draws cards on the minimap."""
 from panda3d.core import CardMaker, LineSegs, TransparencyAttrib
 
 from app.events import (
-    EventBus, CellSweepStarted, CellSweepCompleted, CellSweepAbandoned,
+    EventBus, CellSweepStarted, CellCleared, CellSweepAbandoned,
 )
 
 _SEARCHED = ((0.45, 0.45, 0.45, 0.50), (0.30, 0.30, 0.30, 1.0))   # gray
@@ -25,7 +25,7 @@ class SearchProgressOverlay:
         self._current = None     # (key, NodePath) or None
 
         bus.subscribe(CellSweepStarted, self._on_started)
-        bus.subscribe(CellSweepCompleted, self._on_completed)
+        bus.subscribe(CellCleared, self._on_completed)
         bus.subscribe(CellSweepAbandoned, self._on_abandoned)
 
     def clear(self) -> None:
@@ -54,7 +54,7 @@ class SearchProgressOverlay:
         if card is not None:
             self._current = ((e.col, e.row), card)
 
-    def _on_completed(self, e: CellSweepCompleted) -> None:
+    def _on_completed(self, e: CellCleared) -> None:
         if self._current and self._current[0] == (e.col, e.row):
             self._remove_current()
         old = self._searched.pop((e.col, e.row), None)

@@ -10,8 +10,8 @@ from app.events import EventBus, MissionCompleted
 
 _OUTCOME_LABELS = {
     "found":     "Person Found",
-    "timeout":   "Time Limit Reached",
-    "exhausted": "All Cells Searched",
+    "timeout":   "Battery Depleted",
+    "exhausted": "Search Area Exhausted",
 }
 _SUCCESS_OUTCOMES = {"found"}
 
@@ -78,20 +78,19 @@ class ReviewView:
         )
         self.log_text = None
 
-        # --- Restart Button ---
-        self.restart_btn = DirectButton(
-            text="Restart Mission",
-            text_scale=0.08,
-            text_fg=(1, 1, 1, 1),
-            text_pos=(0, -0.03),
-            frameColor=(0.12, 0.36, 0.58, 1),
-            frameSize=(-0.35, 0.35, -0.1, 0.1),
-            pos=(0, 0, -0.7),
-            parent=self.frame,
-            command=self._restart,
-            relief=1,
-        )
-        
+        self.quit_btn = DirectButton(
+                text="Quit",
+                text_scale=0.08,
+                text_fg=(1, 1, 1, 1),
+                text_pos=(0, -0.03),
+                frameColor=(0.5, 0.2, 0.2, 1),   # reddish so it reads as "exit"
+                frameSize=(-0.35, 0.35, -0.1, 0.1),
+                pos=(0, 0, -0.7),
+                parent=self.frame,
+                command=self._quit,
+                relief=1,
+        ) 
+
         self.frame.hide()
         events.subscribe(MissionCompleted, self._on_mission_completed)
 
@@ -135,7 +134,9 @@ class ReviewView:
         needed_height = len(formatted_entries) * lines_per_entry * line_height + 0.1
         new_bottom = 0.35 - needed_height
         self.log_frame["canvasSize"] = (-0.8, 0.8, new_bottom, 0.35)
+        self.log_frame["verticalScroll_value"] = 0.0  # show top of canvas
+        self.log_frame["horizontalScroll_value"] = 0.0
 
-    def _restart(self):
+    def _quit(self):
         self.frame.hide()
         self.on_restart()

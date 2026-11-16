@@ -120,20 +120,9 @@ class HUD:
            mayChange=True,
        )
         self._destination_label = OnscreenText(
-            text="Destination: --",
+            text="Target Destination: --",
             parent=self._instructions_frame,
             pos=(0.03, -0.89),
-            scale=0.04,
-            fg=(1, 1, 1, 1),
-            shadow=(0, 0, 0, 0.8),
-            shadowOffset=(0.0015, 0.0015),
-            align=TextNode.ALeft,
-            mayChange=True,
-        )
-        self._queue_label = OnscreenText(
-            text="Queue: []",
-            parent=self._instructions_frame,
-            pos=(0.03, -0.96),
             scale=0.04,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
@@ -221,6 +210,18 @@ class HUD:
     def set_drone_agl(self, value):
         self._agl_label.setText(f"Target AGL: {value:.1f}")
 
+    def set_cell_target(self, cell) -> None:
+        """Display the current cell being swept as (col, row). cell is (row, col) or None."""
+        if cell is None:
+            self._destination_label.setText("Target Destination: --")
+            return
+        r, c = cell
+        self._destination_label.setText(f"Target Destination: ({c}, {r})")
+
+    def set_remaining_area(self, percent: float) -> None:
+        """Display search progress as a countdown of remaining map area."""
+        pct = max(0.0, min(100.0, percent))
+        self._search_progress_label.setText(f"Remaining Area: {pct:.0f}%")
     def set_weather_status(self, is_raining):
         """Update the persistent weather indicator."""
         if is_raining:
@@ -247,32 +248,6 @@ class HUD:
             self._battery_label.setFg((1.0, 0.9, 0.2, 1.0))
         else:
             self._battery_label.setFg((1.0, 0.35, 0.35, 1.0))
-
-    def set_destination(self, wp):
-        if wp is None:
-            self._destination_label.setText("Destination: (queue empty)")
-        else:
-            self._destination_label.setText(
-                f"Destination: {self._format_waypoint(wp)}"
-            )
-
-    def set_queue(self, waypoints):
-        if not waypoints:
-            self._queue_label.setText("Queue: []")
-            return
-
-        max_shown = 3
-        shown = waypoints[:max_shown]
-        lines = [f"Queue ({len(waypoints)}):"]
-        for i, wp in enumerate(shown, 1):
-            lines.append(f"  {i}. {self._format_waypoint_short(wp)}")
-        if len(waypoints) > max_shown:
-            lines.append(f"  + {len(waypoints) - max_shown} more")
-        self._queue_label.setText("\n".join(lines))
-
-    def _format_waypoint_short(self, wp):
-        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
-        return f"({wp.x:.0f},{wp.y:.0f},+{clearance:.0f})"
 
     # ------------------------------------------------------------------
     # PER-FRAME
@@ -317,10 +292,6 @@ class HUD:
     # ------------------------------------------------------------------
     # FORMATTING
     # ------------------------------------------------------------------
-
-    def _format_waypoint(self, wp):
-        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
-        return f"({wp.x:.1f}, {wp.y:.1f}, +{clearance:.1f})"
 
     def _format_position(self, pos):
         return f"({pos.x:.1f}, {pos.y:.1f}, {pos.z:.1f})"

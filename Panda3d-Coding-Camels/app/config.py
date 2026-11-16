@@ -13,7 +13,7 @@ DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 
 # Mission time budget in seconds. If the drone doesn't find the person
 # before this elapses, the mission ends with a "timeout" failure.
-MISSION_TIME_BUDGET = 300.0
+MISSION_TIME_BUDGET = 600.0
 
 # ----------------------------------------------------------------------
 # Waypoints & Search
@@ -36,6 +36,7 @@ WAYPOINT_REACHED_RADIUS = 2.0
 # HUD error rather than being clamped (so the operator knows they asked
 # for something invalid).
 MIN_OPERATOR_AGL = 5.0
+MAX_OPERATOR_AGL = 100.0
 
 # ----------------------------------------------------------------------
 # Terrain

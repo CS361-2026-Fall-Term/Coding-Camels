@@ -8,14 +8,14 @@ from app.config import MISSION_TIME_BUDGET
 from app.events import (
     EventBus, PersonDetected, GuidanceReceived, GuidanceApplied,
     MissionStarted, MissionCompleted, CellSweepStarted, 
-    CellSweepCompleted, CellSweepAbandoned,
+    CellCleared, CellSweepAbandoned,
 )
 
 
 _LOG_LABELS = {
     "found": "Person Found",
-    "timeout": "Time Limit Reached",
-    "exhausted": "All Cells Searched",
+    "timeout": "Battery Depleted",
+    "exhausted": "Search Area Exhausted",
 }
 
 
@@ -40,9 +40,6 @@ class MissionController:
         self.sweep_waypoints_remaining = 0
         self._priority_cells: set[tuple[int, int]] = set()
 
-        # Saved state for denying a sighting
-        self._interrupted_cell = None
-        self._interrupted_remaining = 0
         self._prompt_shown = False
         
         self.events.subscribe(PersonDetected, self._on_person_detected)
@@ -80,15 +77,11 @@ class MissionController:
                 r, c = self.current_cell
                 self.app.probability_map.mark_visited(c, r)
                 self._priority_cells.discard((c, r))
-                print(f"[Mission] Completed cell sweep for ({r}, {c}). Marked visited.")
-                self.app.probability_map.searched_cells_count += 1
-                print(f"[Mission] Total searched cells: {self.app.probability_map.searched_cells_count}")
-                self.events.emit(CellSweepCompleted(             # <-- new
+                self.events.emit(CellCleared(
                     col=c, row=r,
-                    bounds=self.app.probability_map.cell_bounds(c, r)))
+                    bounds=self.app.probability_map.cell_bounds(c, r),
+                ))
                 self.current_cell = None
-                self.app.hud.set_searched_cells_count(self.app.probability_map.searched_cells_count)
-
 
     def confirm_sighting(self) -> None:
         """Operator confirmed the person. End the mission successfully."""
@@ -98,31 +91,6 @@ class MissionController:
         self.app.sighting_prompt.hide()
         self._prompt_shown = False
         self._complete("found")
-
-    def deny_sighting(self) -> None:
-        """Operator denied the sighting. Resume the interrupted search."""
-        if self.state != MissionState.AWAITING_CONFIRMATION:
-            return
-            
-        self.app.sighting_prompt.hide()
-        self._prompt_shown = False
-        self.state = MissionState.SEARCHING
-        self.app.hud.log("Sighting denied. Resuming search.")
-
-        # Restore the interrupted cell sweep
-        if self._interrupted_cell is not None:
-            self.current_cell = self._interrupted_cell
-            r, c = self.current_cell
-            sweep_waypoints = self.app.probability_map.get_cell_sweep_waypoints(
-                r, c, self.app.world.terrain, self.drone_agl)
-            self.sweep_waypoints_remaining = len(sweep_waypoints)
-            for wp in sweep_waypoints:
-                self.app.drone.enqueue_waypoint(wp)
-            self.app._sync_destination_from_queue()
-            self.app.waypoint_markers.refresh(self.app.drone.waypoints)
-        else:
-            # If we were between cells, just grab the next one
-            self._enqueue_next_cell_sweep()
 
     def _complete(self, outcome: str) -> None:
         self.state = MissionState.COMPLETED
@@ -143,21 +111,15 @@ class MissionController:
     def _on_person_detected(self, event: PersonDetected) -> None:
         if self.state != MissionState.SEARCHING:
             return
-            
+
         self.state = MissionState.AWAITING_CONFIRMATION
         self._prompt_shown = False
         self.app.hud.log("Person detected! Flying to hover position...")
-        
-        # Save current search progress in case of denial
-        self._interrupted_cell = self.current_cell
-        self._interrupted_remaining = self.sweep_waypoints_remaining
-        
-        # Stop the search algorithm
+
         self.current_cell = None
         self.sweep_waypoints_remaining = 0
         self.app.drone.clear_waypoints()
-        
-        # Enqueue hover waypoint
+
         hover_z = event.position.z + self.drone_agl
         hover_wp = (event.position.x, event.position.y, hover_z)
         self.app.drone.enqueue_waypoint(hover_wp)

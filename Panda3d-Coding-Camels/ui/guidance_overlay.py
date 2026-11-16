@@ -3,7 +3,7 @@ Display-only: subscribes to GuidanceApplied."""
 
 from panda3d.core import CardMaker, LineSegs, TransparencyAttrib
 
-from app.events import EventBus, GuidanceApplied, GuidanceCleared, CellSweepCompleted
+from app.events import EventBus, GuidanceApplied, GuidanceCleared, CellCleared
 
 # (fill rgba, outline rgba)
 _STYLES = {
@@ -20,7 +20,7 @@ class GuidanceOverlay:
         self._cards = {}
         bus.subscribe(GuidanceApplied, self._on_applied)
         bus.subscribe(GuidanceCleared, lambda e: self.clear())
-        bus.subscribe(CellSweepCompleted, self._on_cell_completed)
+        bus.subscribe(CellCleared, self._on_cell_completed)
 
     def clear(self) -> None:
         for card in self._cards.values():
@@ -79,7 +79,7 @@ class GuidanceOverlay:
 
         return holder
 
-    def _on_cell_completed(self, e: CellSweepCompleted) -> None:
+    def _on_cell_completed(self, e: CellCleared) -> None:
         """A searched cell is no longer pending, so drop its green card
         and let the gray 'searched' box underneath show."""
         card = self._cards.pop(e.bounds, None)

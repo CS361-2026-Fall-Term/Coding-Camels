@@ -35,7 +35,6 @@ class ProbabilityMap:
 
     def __init__(self, terrain=None, person_data=None, last_known_coords=None,
                  age=30, mobility_score=1.0):
-        self.searched_cells_count = 0
         width, length = 10, 10  # 10x10 grid
         half_width = TERRAIN_WIDTH / 2.0
         min_bound, max_bound = -half_width, half_width
@@ -227,6 +226,17 @@ class ProbabilityMap:
         if 0 <= row < len(self.grid) and 0 <= col < len(self.grid[0]):
             return self.grid[row][col]
         return 0.0
+
+    def remaining_cells_percent(self) -> float:
+        """Percent of cells still unsearched and unexcluded (0-100).
+
+        A cell is considered "handled" when mark_visited() or zero_cells()
+        has set its probability to 0.0. All other cells count as remaining,
+        including the one currently being swept.
+        """
+        total = len(self.grid) * len(self.grid[0])
+        remaining = sum(1 for row in self.grid for v in row if v > 0.0)
+        return (remaining / total) * 100.0
 
     def mark_visited(self, col, row) -> None:
         if 0 <= row < len(self.grid) and 0 <= col < len(self.grid[0]):
