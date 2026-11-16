@@ -47,6 +47,7 @@ from sensing.camera_sensor import CameraSensor
 from sensing.lidar import LidarController
 from ui.hud import HUD
 from ui.camera_controller import CameraController
+from ui.rain_effect import RainEffect
 from ui.minimap import Minimap
 from ui.speed_and_AGL_input import SpeedAndAGLInput
 from ui.waypoint_markers import WaypointMarkers
@@ -203,6 +204,7 @@ class App(ShowBase):
             camera_sensor=self.camera_sensor,
             chase_offset=CAMERA_OFFSET,
             debug=self.debug,               # ← new
+            terrain=self.world.terrain,
         )
 
     def _toggle_debug(self):
@@ -234,6 +236,7 @@ class App(ShowBase):
                 terrain_clearance=DEFAULT_DRONE_AGL,
                 drone_bottom_offset=self.drone_bottom_offset,   # ← new
                 )
+        self.rain_effect = RainEffect(self)
         self.hud.set_drone_agl(self._drone_agl)
         self.hud.set_weather_status(self.is_raining)
         
@@ -310,6 +313,7 @@ class App(ShowBase):
 
         self.lidar.set_detection_range(sensor_range)
         self.camera_sensor.set_raining(self.is_raining)
+        self.rain_effect.set_raining(self.is_raining)
         self.hud.set_weather_status(self.is_raining)
 
     def set_drone_agl(self, value):
@@ -462,6 +466,7 @@ class App(ShowBase):
         destination = None if self.navigation_paused else DESTINATION_POSITION
         self.lidar.update(dt, destination)
         self.camera_controller.update(dt)
+        self.rain_effect.update(dt)
 
         self.debug.update_corridor(
             drone_pos=self.drone.position,

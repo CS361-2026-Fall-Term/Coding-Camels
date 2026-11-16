@@ -6,7 +6,7 @@ Also handles operator-facing sensor controls:
     - / =        Keyboard fallback for zoom (=-zooms in, --zooms out)
     V            Toggle chase / sensor view
 """
-from panda3d.core import LineSegs, TransparencyAttrib
+from panda3d.core import LineSegs, Point3, TransparencyAttrib
 
 
 class CameraController:
@@ -24,6 +24,7 @@ class CameraController:
         chase_near=0.1,
         chase_far=50000.0,
         debug=None,
+        terrain=None,
     ):
         self.base = base
         self.drone = drone
@@ -33,6 +34,7 @@ class CameraController:
         self.chase_near = chase_near
         self.chase_far = chase_far
         self.debug = debug
+        self.terrain = terrain
         self.mode = "chase"
 
         self._keys = {
@@ -86,6 +88,10 @@ class CameraController:
     def update(self, dt):
         dt = min(dt, 0.05)
         self._apply_aim_input(dt)
+        if self.mode == "sensor":
+            # Keep the render far plane large enough as the drone crosses
+            # the terrain bounds. Detection still uses the sensor lens range.
+            self._sync_cam_lens_to_sensor()
         # Posing happens inside CameraSensor.scan(), called from App.update.
 
     def _apply_aim_input(self, dt):
@@ -134,6 +140,9 @@ class CameraController:
 
     def _apply_chase(self):
         self.mode = "chase"
+        # The sensor camera sits at the drone's origin. Restore the airframe
+        # in chase view, where it belongs in the shot.
+        self.drone.node.show(self.base.cam.node().getCameraMask())
         cam = self.base.camera
         cam.reparentTo(self.drone.node)
         cam.set_pos(*self.chase_offset)
@@ -145,6 +154,9 @@ class CameraController:
 
     def _apply_sensor(self):
         self.mode = "sensor"
+        # Keep the drone's own model out of its first-person sensor view.
+        # Limit this to the main camera so other camera views remain intact.
+        self.drone.node.hide(self.base.cam.node().getCameraMask())
         cam = self.base.camera
         cam.reparentTo(self.camera_sensor.detection_rig)
         cam.setPos(0, 0, 0)
@@ -157,7 +169,28 @@ class CameraController:
         h_fov = sensor.getFov().getX()
         v_fov = sensor.getFov().getY()
         self.base.camLens.set_fov(h_fov, v_fov)
-        self.base.camLens.set_near_far(sensor.getNear(), sensor.getFar())
+        self.base.camLens.set_near_far(
+            sensor.getNear(), self._terrain_render_far(sensor.getFar())
+        )
+
+    def _terrain_render_far(self, fallback_far):
+        """Return a render distance that reaches every corner of the terrain bounds."""
+        if self.terrain is None:
+            return max(fallback_far, self.chase_far)
+
+        bounds_min = getattr(self.terrain, "_bounds_min", None)
+        bounds_max = getattr(self.terrain, "_bounds_max", None)
+        if bounds_min is None or bounds_max is None:
+            return max(fallback_far, self.chase_far)
+
+        camera_pos = self.drone.node.getPos(self.base.render)
+        farthest_corner = max(
+            (Point3(x, y, z) - camera_pos).length()
+            for x in (bounds_min.x, bounds_max.x)
+            for y in (bounds_min.y, bounds_max.y)
+            for z in (bounds_min.z, bounds_max.z)
+        )
+        return max(fallback_far, farthest_corner * 1.02)
 
     def _apply_window_aspect(self):
         w = self.base.win.getXSize()
