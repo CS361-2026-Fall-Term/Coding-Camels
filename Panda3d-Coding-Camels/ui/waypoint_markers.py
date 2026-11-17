@@ -7,11 +7,19 @@ class WaypointMarkers:
 
     def __init__(self, render, loader):
         self.render = render
+        self._root = render.attachNewNode("waypoint-markers")
+        self._root.hide()
         self._model: NodePath = loader.loadModel("assets/sphere.obj")
-        self._model.setScale(1.0)
+        self._model.setScale(0.5)
         self._model.setLightOff()
         self._model.setTwoSided(True)
         self.markers: list[NodePath] = []
+
+    def set_visible(self, visible):
+        if visible:
+            self._root.show()
+        else:
+            self._root.hide()
 
     def refresh(self, waypoints):
         """Rebuild all markers from the current waypoint list.
@@ -23,7 +31,7 @@ class WaypointMarkers:
             marker.removeNode()
         self.markers.clear()
         for i, wp in enumerate(waypoints):
-            marker = self._model.copyTo(self.render)
+            marker = self._model.copyTo(self._root)
             marker.setPos(wp)
             if i == 0:
                 marker.setColor(1.0, 1.0, 0.0, 1.0)   # yellow = current target

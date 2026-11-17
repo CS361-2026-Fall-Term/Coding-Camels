@@ -12,13 +12,16 @@ class GridVisualizer:
         width, length = 10, 10
         half_width = TERRAIN_WIDTH / 2.0
         min_bound, max_bound = -half_width, half_width
+        min_y_bound, max_y_bound = min_bound, max_bound
         
         if terrain and hasattr(terrain, '_bounds_min') and hasattr(terrain, '_bounds_max'):
             min_bound = terrain._bounds_min.x
             max_bound = terrain._bounds_max.x
+            min_y_bound = terrain._bounds_min.y
+            max_y_bound = terrain._bounds_max.y
 
         cell_width = (max_bound - min_bound) / width
-        cell_height_span = (max_bound - min_bound) / length
+        cell_height_span = (max_y_bound - min_y_bound) / length
 
         lines = LineSegs()
         lines.setThickness(2.0)
@@ -28,15 +31,15 @@ class GridVisualizer:
         for r in range(length):
             for c in range(width):
                 cell_min_x = min_bound + c * cell_width
-                cell_max_y = max_bound - r * cell_height_span
+                cell_max_y = max_y_bound - r * cell_height_span
                 cell_min_y = cell_max_y - cell_height_span
                 cell_max_x = cell_min_x + cell_width
 
                 # Query heights at corners for contour hugging (or default to 0.0)
-                z_tl = terrain.get_z(cell_min_x, cell_max_y) if terrain else 0.0
-                z_tr = terrain.get_z(cell_max_x, cell_max_y) if terrain else 0.0
-                z_bl = terrain.get_z(cell_min_x, cell_min_y) if terrain else 0.0
-                z_br = terrain.get_z(cell_max_x, cell_min_y) if terrain else 0.0
+                z_tl = (terrain.get_z(cell_min_x, cell_max_y) if terrain else 0.0) + 10.0
+                z_tr = (terrain.get_z(cell_max_x, cell_max_y) if terrain else 0.0) + 10.0
+                z_bl = (terrain.get_z(cell_min_x, cell_min_y) if terrain else 0.0) + 10.0
+                z_br = (terrain.get_z(cell_max_x, cell_min_y) if terrain else 0.0) + 10.0
 
                 # Lift slightly above terrain to prevent z-fighting
                 offset = 0.5

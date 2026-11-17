@@ -1,40 +1,51 @@
 """Mission log — records events for KR-11 post-mission review."""
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from app.events import (
-    EventBus, PersonDetected, WaypointReached, ObstacleBlocked,
+    EventBus, PersonDetected, CellCleared, ObstacleBlocked,
     GuidanceReceived, GuidanceApplied, MissionStarted, MissionCompleted,
 )
 
 
 @dataclass
 class LogEntry:
-    timestamp: float
+    timestamp: float    # wall-clock epoch seconds from time.time()
     event: object
 
 
 class MissionLog:
-    """Subscribes to every meaningful event and appends them in order.
-
-    This is the full implementation — it's just event subscription and
-    a list. The review view (ui/review_view.py, not yet created) will
-    read `entries` after the mission completes.
-    """
-
     def __init__(self, events: EventBus):
         self.entries: list[LogEntry] = []
         for et in (
-            PersonDetected, WaypointReached, ObstacleBlocked,
+            PersonDetected, CellCleared, ObstacleBlocked,
             GuidanceReceived, GuidanceApplied, MissionStarted,
             MissionCompleted,
         ):
             events.subscribe(et, self._record)
 
     def _record(self, event) -> None:
-        print(f"[event] {event!r}") # Testing output, remove later. !r ignores formatting like \n
+        self.entries.append(LogEntry(timestamp=time.time(), event=event))
+        name = type(event).__name__
+        details = self._format_details(event)
+        print(f"[{time.strftime('%H:%M:%S')}] {name} {details}".strip())
 
-        self.entries.append(LogEntry(
-            timestamp=time.perf_counter(),
-            event=event,
-        ))
+    def _format_details(self, event) -> str:
+        """Human-readable details for the known event types. Shared by the
+        console debug print and the review screen formatter."""
+        if isinstance(event, CellCleared):
+            return f"({event.col}, {event.row})"
+        if isinstance(event, GuidanceApplied):
+            return f"{event.kind} ({event.effect_description})"
+        if isinstance(event, MissionCompleted):
+            return f"Outcome: {event.outcome}"
+        return ""
+
+    def get_formatted_entries(self) -> list[str]:
+        formatted = []
+        for entry in self.entries:
+            t = time.strftime("%H:%M:%S", time.localtime(entry.timestamp))
+            name = type(entry.event).__name__
+            details = self._format_details(entry.event)
+            formatted.append(f"[{t}] {name} {details}".strip())
+        return formatted

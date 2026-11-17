@@ -7,9 +7,13 @@ import random
 STARTING_POSITION = [-120.0, -120.0, 50.0]
 DRONE_SCALE = 0.5
 
-DRONE_MOVE_SPEED = 12.0        # units/sec, horizontal flight
+DRONE_MOVE_SPEED = 20.0        # units/sec, horizontal flight
 DRONE_ALTITUDE_SPEED = 12.0    # units/sec, vertical climb/descend
 DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
+
+# Mission time budget in seconds. If the drone doesn't find the person
+# before this elapses, the mission ends with a "timeout" failure.
+MISSION_TIME_BUDGET = 600.0
 
 # ----------------------------------------------------------------------
 # Waypoints & Search
@@ -18,6 +22,8 @@ DRONE_YAW_SPEED = 90.0         # deg/sec, rotation
 # See world/terrain.py::Terrain.snapped_waypoint.
 CELL_SWEEP_WAYPOINTS_COUNT = 5  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
 SENSOR_RANGE = 30.0  # Fixed sensor / lidar detection range in world units (meters)
+RAIN_SENSOR_RANGE_FACTOR = 0.5  # Reduce sensor detection range by half during rain
+
 # Waypoints / Altitude
 # ----------------------------------------------------------------------
 # Default target AGL (above ground level) for waypoints and the drone's
@@ -26,15 +32,17 @@ DEFAULT_DRONE_AGL = 30.0
 
 WAYPOINT_REACHED_RADIUS = 2.0
 
-# Legacy: waypoint snapping constant. Deprecated in favor of
-# DEFAULT_DRONE_AGL. Kept temporarily until the refactor completes.
-TERRAIN_CLEARANCE = 100.0
+# Minimum operator-settable AGL. Below this, the input is rejected with a
+# HUD error rather than being clamped (so the operator knows they asked
+# for something invalid).
+MIN_OPERATOR_AGL = 5.0
+MAX_OPERATOR_AGL = 100.0
 
 # ----------------------------------------------------------------------
 # Terrain
 # ----------------------------------------------------------------------
-TERRAIN_SCALE = 5.0  # Scale factor applied to the terrain model
-TERRAIN_WIDTH = TERRAIN_SCALE * 62.5  # World units (meters) of the terrain model's width
+TERRAIN_SCALE = 8.0  # OBJ terrain exports are 1/8 scale; restore real meter dimensions.
+TERRAIN_WIDTH = TERRAIN_SCALE * 62.5  # Legacy 1 km asset width; selected terrain bounds take precedence.
 # ----------------------------------------------------------------------
 # Missing person
 # ----------------------------------------------------------------------
@@ -69,7 +77,13 @@ CAMERA_OFFSET = (0, -50, 15)  # (x, y, z) relative to drone. (Left/Right, Forwar
 # ----------------------------------------------------------------------
 # Far plane for the detection lens. Controls detection range, first-person
 # render distance, and frustum wireframe extent.
-FIRST_PERSON_FAR = 200.0
+FIRST_PERSON_FAR = 30.0
+
+# Default resting pitch of the detection camera in degrees.
+# -90.0 means straight down (nadir). The operator can still aim
+# up to +30 with the arrow keys, but the camera will return to
+# this angle when auto-aim is on and the keys are released.
+DEFAULT_SENSOR_PITCH = -45.0
 
 # Starting FOV for the detection lens (vertical degrees). The operator can
 # zoom in/out at runtime; this is the value they start at, and the value
@@ -81,3 +95,5 @@ DEFAULT_SENSOR_FOV = 30.0
 # 180 = twice the drone's yaw rate, so the sensor can catch up to a turning
 # drone even at full yaw speed. Higher = snappier, lower = more sluggish.
 SENSOR_RETURN_SPEED = 180.0
+
+PRIORITY_BOOST = 3.0

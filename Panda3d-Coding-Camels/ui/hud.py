@@ -44,7 +44,7 @@ class HUD:
     def _build_instructions_panel(self):
         self._instructions_frame = DirectFrame(
             frameColor=(0, 0, 0, 0.65),
-            frameSize=(0, 0.60, -1.30, 0),      # was -1.15
+            frameSize=(0, 0.70, -1.20, 0),
             pos=(0.02, 0, -0.02),
             parent=self.base.a2dTopLeft,
         )
@@ -62,6 +62,8 @@ class HUD:
             "X          Toggle Camera Follow\n"
             "T          Pause Auto Navigation\n"
             "C          Toggle Debug\n"
+            "R          Toggle Rain\n"
+            "I          Report Weather\n"
             "Escape     Quit"
         )
         OnscreenText(
@@ -75,12 +77,32 @@ class HUD:
             align=TextNode.ALeft,
             mayChange=False,
         )
-
-        # Live status block below the key reference
+        self._battery_label = OnscreenText(
+            text="Battery Remaining: 100%",
+            parent=self._instructions_frame,
+            pos=(0.03, -0.66),
+            scale=0.04,
+            fg=(0.5, 1.0, 0.5, 1.0),        # green by default
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
+        self._search_progress_label = OnscreenText(
+            text="Search Progress: 0/100",
+            parent=self._instructions_frame,
+            pos=(0.03, -0.7),
+            scale=0.04,
+            fg=(1, 1, 1, 1),        # green by default
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
         self._status_label = OnscreenText(
             text="",
             parent=self._instructions_frame,
-            pos=(0.03, -0.83),
+            pos=(0.03, -0.75),
             scale=0.04,
             fg=(0.8, 1.0, 0.8, 1.0),
             shadow=(0, 0, 0, 0.8),
@@ -91,7 +113,7 @@ class HUD:
         self._agl_label = OnscreenText(  # ← new
            text="",                     # populated by set_drone_agl
            parent=self._instructions_frame,
-           pos=(0.03, -0.90),
+           pos=(0.03, -0.82),
            scale=0.04,
            fg=(0.8, 0.8, 1.0, 1.0),     # distinct color from status
            shadow=(0, 0, 0, 0.8),
@@ -100,9 +122,9 @@ class HUD:
            mayChange=True,
        )
         self._destination_label = OnscreenText(
-            text="Destination: --",
+            text="Target Destination: --",
             parent=self._instructions_frame,
-            pos=(0.03, -0.97),
+            pos=(0.03, -0.89),
             scale=0.04,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
@@ -110,12 +132,13 @@ class HUD:
             align=TextNode.ALeft,
             mayChange=True,
         )
-        self._queue_label = OnscreenText(
-            text="Queue: []",
+
+        self._weather_label = OnscreenText(
+            text="WEATHER: CLEAR",
             parent=self._instructions_frame,
-            pos=(0.03, -1.04),
+            pos=(0.03, -1.03),
             scale=0.04,
-            fg=(1, 1, 1, 1),
+            fg=(0.7, 0.9, 1.0, 1.0),
             shadow=(0, 0, 0, 0.8),
             shadowOffset=(0.0015, 0.0015),
             align=TextNode.ALeft,
@@ -125,14 +148,14 @@ class HUD:
     def _build_log_panel(self):
         self._log_frame = DirectFrame(
             frameColor=(0, 0, 0, 0.65),
-            frameSize=(0, 0.72, 0, 0.74),
-            pos=(0.02, 0, 0.02),
+            frameSize=(0, 0.72, 0, 0.70),
+            pos=(0.02, 0, 0.01),
             parent=self.base.a2dBottomLeft,
         )
         self._log_label = OnscreenText(
             text="",
             parent=self._log_frame,
-            pos=(0.03, 0.70),
+            pos=(0.03, 0.66),
             scale=0.035,
             fg=(1, 1, 1, 1),
             shadow=(0, 0, 0, 0.8),
@@ -189,31 +212,44 @@ class HUD:
     def set_drone_agl(self, value):
         self._agl_label.setText(f"Target AGL: {value:.1f}")
 
-    def set_destination(self, wp):
-        if wp is None:
-            self._destination_label.setText("Destination: (queue empty)")
-        else:
-            self._destination_label.setText(
-                f"Destination: {self._format_waypoint(wp)}"
-            )
-
-    def set_queue(self, waypoints):
-        if not waypoints:
-            self._queue_label.setText("Queue: []")
+    def set_cell_target(self, cell) -> None:
+        """Display the current cell being swept as (col, row). cell is (row, col) or None."""
+        if cell is None:
+            self._destination_label.setText("Target Destination: --")
             return
+        r, c = cell
+        self._destination_label.setText(f"Target Destination: ({c}, {r})")
 
-        max_shown = 3
-        shown = waypoints[:max_shown]
-        lines = [f"Queue ({len(waypoints)}):"]
-        for i, wp in enumerate(shown, 1):
-            lines.append(f"  {i}. {self._format_waypoint_short(wp)}")
-        if len(waypoints) > max_shown:
-            lines.append(f"  + {len(waypoints) - max_shown} more")
-        self._queue_label.setText("\n".join(lines))
+    def set_remaining_area(self, percent: float) -> None:
+        """Display search progress as a countdown of remaining map area."""
+        pct = max(0.0, min(100.0, percent))
+        self._search_progress_label.setText(f"Remaining Area: {pct:.0f}%")
+    def set_weather_status(self, is_raining):
+        """Update the persistent weather indicator."""
+        if is_raining:
+            self._weather_label.setText("WEATHER: RAINING")
+            self._weather_label.setFg((1.0, 0.65, 0.65, 1.0))
+        else:
+            self._weather_label.setText("WEATHER: CLEAR")
+            self._weather_label.setFg((0.7, 0.9, 1.0, 1.0))
 
-    def _format_waypoint_short(self, wp):
-        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
-        return f"({wp.x:.0f},{wp.y:.0f},+{clearance:.0f})"
+    def set_searched_cells_count(self, searched, total=100):
+        self._search_progress_label.setText(f"Cells Searched: {searched} / {total}")
+
+    def set_battery(self, percent):
+        """Show remaining mission time as a battery percentage (0–100).
+
+        Color shifts from green to yellow to red as the budget depletes,
+        giving the operator a fast visual cue without reading the number.
+        """
+        pct = max(0.0, min(100.0, percent))
+        self._battery_label.setText(f"Battery Remaining: {pct:.0f}%")
+        if pct > 50:
+            self._battery_label.setFg((0.5, 1.0, 0.5, 1.0))
+        elif pct > 20:
+            self._battery_label.setFg((1.0, 0.9, 0.2, 1.0))
+        else:
+            self._battery_label.setFg((1.0, 0.35, 0.35, 1.0))
 
     # ------------------------------------------------------------------
     # PER-FRAME
@@ -258,10 +294,6 @@ class HUD:
     # ------------------------------------------------------------------
     # FORMATTING
     # ------------------------------------------------------------------
-
-    def _format_waypoint(self, wp):
-        clearance = wp.z - self.get_terrain_z(wp.x, wp.y)
-        return f"({wp.x:.1f}, {wp.y:.1f}, +{clearance:.1f})"
 
     def _format_position(self, pos):
         return f"({pos.x:.1f}, {pos.y:.1f}, {pos.z:.1f})"

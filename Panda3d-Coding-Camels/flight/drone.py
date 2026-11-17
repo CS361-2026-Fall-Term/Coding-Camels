@@ -29,11 +29,11 @@ class Drone:
         if yaw_speed is not None:
             self.YAW_SPEED = yaw_speed
 
-        self.node = base.loader.load_model("assets/sphere.obj")
+        self.node = base.loader.load_model("assets/CodingCamelsDrone.obj")
         self.node.reparent_to(parent)
         self.SCALE = scale
         self.node.set_scale(self.SCALE)
-        self.node.set_color(1.0, 0.0, 0.0, 1.0)
+        #self.node.set_color(1.0, 0.0, 0.0, 1.0)
         # Physical bounds exclude the decorative heading arrow.
         self.collision_bounds = self.node.getTightBounds(self.node)
 

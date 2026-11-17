@@ -27,13 +27,6 @@ class PersonDetected:
     distance: float
     confidence: float
 
-
-@dataclass(frozen=True)
-class WaypointReached:
-    """The drone arrived at its current waypoint."""
-    waypoint: Point3
-
-
 @dataclass(frozen=True)
 class ObstacleBlocked:
     """The drone's path was physically blocked by an obstacle."""
@@ -66,6 +59,37 @@ class MissionCompleted:
     """A mission ended (found, timeout, or aborted)."""
     outcome: str       # "found" | "timeout" | "aborted"
     duration: float
+
+@dataclass(frozen=True)
+class GuidanceApplied:
+    """The mission acknowledged and applied the operator's guidance."""
+    kind: str
+    effect_description: str
+    regions: tuple = ()    # one (min_x, max_x, min_y, max_y) per affected cell
+
+@dataclass(frozen=True)
+class CellCleared:
+    """The drone finished sweeping a grid cell."""
+    col: int
+    row: int
+    bounds: tuple
+
+@dataclass(frozen=True)
+class GuidanceCleared:
+    """The operator cleared all minimap guidance."""
+
+@dataclass(frozen=True)
+class CellSweepStarted:
+    """Drone started sweeping a cell"""
+    col: int
+    row: int
+    bounds: tuple
+
+@dataclass(frozen=True)
+class CellSweepAbandoned:
+    """A sweep was dropped before finishing (priority redirect or exclusion)."""
+    col: int
+    row: int
 
 
 # ----------------------------------------------------------------------

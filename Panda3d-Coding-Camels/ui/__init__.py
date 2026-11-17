@@ -8,7 +8,7 @@ mission state directly (uses events for that).
 Responsibilities:
   - HUD text (instructions, status, destination, queue, person-found banner).
   - Waypoint marker spheres (yellow = current, green = pending).
-  - Waypoint entry widget (DirectEntry + DirectButton).
+  - Drone speed and AGL entry widget (DirectEntry + DirectButton).
   - Minimap (second window + camera).
   - Sensor visualizations (LIDAR corridor wireframe, person cone fill,
     soon: two-sphere proximity/coverage visuals).
@@ -24,7 +24,7 @@ Key files:
   minimap.py              — Second window + camera.
   lidar_corridor_visual.py — LIDAR corridor wireframe box.
   waypoint_markers.py     — Marker spheres for queued waypoints.
-  waypoint_entry.py       — Coordinate input widget.
+  speed_and_AGL_input.py       — Drone speed and AGL input widget.
 
 Design note:
   This package contains the ONLY code that should import DirectGui,
