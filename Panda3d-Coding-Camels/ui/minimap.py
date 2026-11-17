@@ -6,13 +6,13 @@ from panda3d.core import (
 )
 
 class Minimap:
-    def __init__(self, base, terrain=None, title="Minimap", origin=(100, 100)):
+    def __init__(self, base, terrain=None):
         self.base = base
 
         properties = WindowProperties()
         properties.setSize(800, 600)
-        properties.setOrigin(origin[0], origin[1])
-        properties.setTitle(title)
+        properties.setOrigin(100, 100)
+        properties.setTitle("Minimap")
 
         self.window = base.openWindow(props = properties, makeCamera = True, keepCamera = False)
 
