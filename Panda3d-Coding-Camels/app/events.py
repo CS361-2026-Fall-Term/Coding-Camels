@@ -34,6 +34,12 @@ class ObstacleBlocked:
 
 
 @dataclass(frozen=True)
+class TreeOverflightRequired:
+    """The active waypoint needs a temporary altitude to clear a tree."""
+    minimum_center_z: float
+
+
+@dataclass(frozen=True)
 class GuidanceReceived:
     """Operator submitted guidance (priority area, exclude region, sighting)."""
     kind: str          # "priority_area" | "exclude_region" | "sighting"

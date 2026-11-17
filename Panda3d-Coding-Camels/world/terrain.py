@@ -13,7 +13,7 @@ from world.collision_masks import LIDAR_COLLISION_MASK
 
 ELEVATION_OFFSET = 0.0
 ENV_DENSITY = 1000  #??? should this calculate based on CONFIG_TERRAIN_SCALE?
-from app.config import TERRAIN_SCALE as CONFIG_TERRAIN_SCALE
+from app.config import STARTING_POSITION, TERRAIN_SCALE as CONFIG_TERRAIN_SCALE
 SPLIT_OBJECT_VERTICAL_OFFSET = -92.3 * CONFIG_TERRAIN_SCALE
 
 
@@ -342,7 +342,8 @@ class Terrain:
             loader=loader,
             get_ground_height=self.get_surface_info,
             terrain_bounds=(self._bounds_min, self._bounds_max),
-            chunk_size=100
+            chunk_size=100,
+            protected_positions=(STARTING_POSITION[:2],),
         )
 
         self.environment_generator.generate(number_of_objects=ENV_DENSITY)

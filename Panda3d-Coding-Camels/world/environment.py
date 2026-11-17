@@ -1,8 +1,12 @@
 from panda3d.core import CollisionNode, CollisionTube, CollisionSphere, Point3, BitMask32
+from world.collision_masks import add_lidar_collision_box
 import random
 import math
 
 DRONE_MASK = BitMask32.bit(1)
+MIN_OBJECT_SCALE = 0.8
+MAX_OBJECT_SCALE = 1.5
+DRONE_SPAWN_CLEARANCE = 5.0
 
 # --------------------------------------------------
 # PARENT ENVIRONMENT OBJECT
@@ -24,7 +28,9 @@ class EnvironmentObject:
         self.model.instanceTo(instance)
         instance.setPos(x, y, z)
         instance.setH(random.uniform(0, 360))
-        instance.setScale(random.uniform(0.8, 1.2))
+        instance.setScale(random.uniform(MIN_OBJECT_SCALE, MAX_OBJECT_SCALE))
+        instance.setTag("object_type", self.__class__.__name__.lower())
+        add_lidar_collision_box(instance)
         return instance
 
 
@@ -106,7 +112,8 @@ class EnvironmentGenerator:
         loader,
         get_ground_height,
         terrain_bounds,
-        chunk_size=100
+        chunk_size=100,
+        protected_positions=(),
     ):
         self.render = render
 
@@ -126,10 +133,43 @@ class EnvironmentGenerator:
 
         self.min_y = terrain_bounds[0].y
         self.max_y = terrain_bounds[1].y
+        self.protected_positions = tuple(
+            (position[0], position[1]) for position in protected_positions
+        )
+        self.spawn_exclusion_radius = self._get_spawn_exclusion_radius()
 
         self.chunks = {}
 
         self.create_chunks()
+
+    def _get_spawn_exclusion_radius(self):
+        """Bound the largest scaled object footprint plus drone clearance."""
+        radius = 0.0
+        for object_type, model in self.models.items():
+            bounds = model.getTightBounds()
+            if bounds is None:
+                raise RuntimeError(
+                    f"Cannot determine bounds for {object_type.__name__} model"
+                )
+            minimum, maximum = bounds
+            # Trees rotate 90 degrees in Tree.add_visual, moving source Z to Y.
+            horizontal_y = (
+                max(abs(minimum.z), abs(maximum.z))
+                if object_type is Tree
+                else max(abs(minimum.y), abs(maximum.y))
+            )
+            horizontal_x = max(abs(minimum.x), abs(maximum.x))
+            radius = max(radius, math.hypot(horizontal_x, horizontal_y))
+
+        # 5 m covers the drone's configured spawn footprint with a margin.
+        return radius * MAX_OBJECT_SCALE + DRONE_SPAWN_CLEARANCE
+
+    def _is_spawn_protected(self, x, y):
+        radius_squared = self.spawn_exclusion_radius ** 2
+        return any(
+            (x - protected_x) ** 2 + (y - protected_y) ** 2 < radius_squared
+            for protected_x, protected_y in self.protected_positions
+        )
 
 
     # --------------------------------------------------
@@ -185,6 +225,9 @@ class EnvironmentGenerator:
 
             x = random.uniform(self.min_x, self.max_x)
             y = random.uniform(self.min_y, self.max_y)
+            if self._is_spawn_protected(x, y):
+                continue
+
             cell = (int((x - self.min_x) // min_distance), int((y - self.min_y) // min_distance))
 
             valid = True
@@ -209,7 +252,7 @@ class EnvironmentGenerator:
 
             # Find terrain elevation.
             z = self.get_ground_height(x, y)
-            if z is None: # or z[1] != "Terrain":
+            if z is None or z[1] != "Terrain":
                 continue
             z = z[0]
 
