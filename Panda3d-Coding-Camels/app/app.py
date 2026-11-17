@@ -57,6 +57,7 @@ from ui.lkp_screen import LKPScreen
 from ui.minimap_guidance import MinimapGuidance
 from ui.guidance_overlay import GuidanceOverlay
 from ui.search_progress_overlay import SearchProgressOverlay
+from ui.tutorial_overlay import TutorialOverlay
 
 
 import math
@@ -74,8 +75,9 @@ class App(ShowBase):
         ShowBase.__init__(self)
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
-    def _launch_simulation(self, selection, age, mobility_score):
+    def _launch_simulation(self, selection, age, mobility_score, show_tutorial=False):
         self.is_raining = False
+        self.simulation_started = False
         self.map_selection = selection
         self.person_age = age
         self.person_mobility_score = mobility_score
@@ -89,10 +91,15 @@ class App(ShowBase):
         self._setup_debug()
         self._setup_camera_controller()    # ← after debug, so self.debug exists
         self.mission = MissionController(self.events, self)
+        self.person_mobility_score = mobility_score
+        self.show_tutorial = show_tutorial
         self._setup_ui()
         self.taskMgr.add(self.update, "update")
-
-        self.mission.start_mission()
+        
+        self.taskMgr.add(self.update, "update")
+        if self.tutorial is None:
+            self._begin_mission()
+        
 
     # ------------------------------------------------------------------
     # Construction
@@ -261,10 +268,17 @@ class App(ShowBase):
             on_confirm=self.mission.confirm_sighting,
         )
 
+        self.tutorial = (
+            TutorialOverlay(self, on_close=self._begin_mission)
+            if self.show_tutorial else None
+        )
+
     def _restart_simulation(self):
         # For now, exiting the app is the cleanest way to fully reset state.
         # In the future, you can implement a proper teardown() and re-run _launch_simulation().
         self.userExit()
+
+
 
     # ------------------------------------------------------------------
     # Navigation + Camera state
@@ -372,6 +386,11 @@ class App(ShowBase):
     # Mission-facing state
     # ------------------------------------------------------------------
 
+    def _begin_mission(self):
+        if self.simulation_started:
+            return
+        self.simulation_started = True
+        self.mission.start_mission()
 
     def _sync_destination_from_queue(self):
         """Push the current waypoint Z and the current cell to the HUD."""
@@ -430,6 +449,8 @@ class App(ShowBase):
     # Per frame
     # ------------------------------------------------------------------
     def update(self, task):
+        if not self.simulation_started:
+            return task.cont
         dt = globalClock.getDt()
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
