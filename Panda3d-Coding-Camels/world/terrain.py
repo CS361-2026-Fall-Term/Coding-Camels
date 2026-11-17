@@ -36,7 +36,7 @@ class Terrain:
         self._load_and_style(loader, model_path, map_selection,
                              road_model_path, building_model_path)
         self._setup_ray()
-        self._setup_env_objects(self.model.getTightBounds(self.render), loader)
+        self._setup_env_objects(loader)
 
         # Cached for clamp_drone: skip max_height until the drone moves.
         self._cached_xy = None
@@ -286,7 +286,8 @@ class Terrain:
                 return z_general, surface
                 
         return 0.0, "Terrain"
-        # ------------------------------------------------------------------
+    
+    # ------------------------------------------------------------------
     # Z QUERY
     # ------------------------------------------------------------------
 
@@ -334,12 +335,13 @@ class Terrain:
     # ------------------------------------------------------------------
     # ENVIRONMENT GENERATION
     # ------------------------------------------------------------------
-    def _setup_env_objects(self, terrain_bounds, loader):
+    
+    def _setup_env_objects(self, loader):
         self.environment_generator = EnvironmentGenerator(
             render=self.render,
             loader=loader,
             get_ground_height=self.get_surface_info,
-            terrain_bounds=terrain_bounds,
+            terrain_bounds=(self._bounds_min, self._bounds_max),
             chunk_size=100
         )
 

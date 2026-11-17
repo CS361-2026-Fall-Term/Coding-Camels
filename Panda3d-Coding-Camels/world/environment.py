@@ -11,29 +11,20 @@ DRONE_MASK = BitMask32.bit(1)
 class EnvironmentObject:
 
     def __init__(self, collision_node, model, render):
-
         self.collision_node = collision_node
         self.model = model
         self.render = render
 
     def add_collision(self, x, y, z):
-
         raise NotImplementedError
 
     def add_visual(self, x, y, z):
-
-        # Create an instance of the shared model.
-        instance = self.model.instanceTo(self.render)
-
+        # Transforms per object while sharing the model geometry.
+        instance = self.render.attachNewNode(self.__class__.__name__.lower())
+        self.model.instanceTo(instance)
         instance.setPos(x, y, z)
-
-        # Randomize orientation.
         instance.setH(random.uniform(0, 360))
-
-        # Randomize size slightly.
-        scale = random.uniform(0.8, 1.2)
-        instance.setScale(scale)
-
+        instance.setScale(random.uniform(0.8, 1.2))
         return instance
 
 
@@ -117,8 +108,6 @@ class EnvironmentGenerator:
         terrain_bounds,
         chunk_size=100
     ):
-
-
         self.render = render
 
         self.loader = loader
@@ -127,27 +116,6 @@ class EnvironmentGenerator:
             Shrub: self.loader.loadModel("assets/bush.obj"),
             Rock: self.loader.loadModel("assets/rock.obj")
         }
-
-        # #tree test
-        # test_tree = self.models[Tree].copyTo(self.render)
-        # test_tree.setPos(0, 30, 20)
-        # test_tree.setScale(1)
-        # test_tree.setHpr(0, 90, 0)
-        # test_tree.setColor(1, 0, 0, 1)
-        # print("TEST TREE CREATED")
-        # print("POSITION:", test_tree.getPos(self.render))
-        # print("BOUNDS:", test_tree.getTightBounds())
-
-        #test code
-        for object_type, model in self.models.items():
-            if model.isEmpty():
-                raise RuntimeError(
-                    f"FAILED TO LOAD: {object_type.__name__}"
-                )
-            print(f"Successfully loaded: {object_type.__name__}")
-            bounds = model.getTightBounds()
-            print(f"Model bounds: {bounds}")
-
 
         self.get_ground_height = get_ground_height
 
@@ -203,7 +171,6 @@ class EnvironmentGenerator:
     # --------------------------------------------------
 
     def generate(self, number_of_objects):
-
         object_types = [(Tree, 0.15), (Shrub, 0.55), (Rock, 0.30)]
 
         min_distance = 5.0
@@ -212,8 +179,6 @@ class EnvironmentGenerator:
 
         attempts = 0
         max_attempts = number_of_objects * 20
-
-        tempCtr = 0 #!!!
 
         while (len(positions) < number_of_objects and attempts < max_attempts):
             attempts += 1
@@ -248,10 +213,6 @@ class EnvironmentGenerator:
                 continue
             z = z[0]
 
-            tempCtr+=1  #!!!
-            if tempCtr % 100 == 0:
-                print(f"Generated {tempCtr} Items!\n{z}")
-
             # Find collision chunk.
             chunk = self.get_chunk(x, y)
             if chunk is None:
@@ -283,53 +244,4 @@ class EnvironmentGenerator:
         )
 
         return positions
-
-
-#---------My attempt----------
-# class EnvObj:
-#     # General parameters
-#     SCALE = 1.0
-#     ALTITUDE_SPEED = 50.0
-#     MOVE_SPEED = 35.0
-#     YAW_SPEED = 90.0
-
-#     # Circle parameters
-#     RADIUS = 30.0
-#     ANGULAR_SPEED = 30.0   # deg/sec
-
-#     def __init__(self, parent, STARTING_POSITION, childClass=False):
-#         if childClass == False:
-#             self.node = base.loader.load_model("assets/cube.obj")
-#         self.node.reparent_to(parent)
-#         self.node.set_scale(self.SCALE)
-#         self.node.set_color(1.0, 0.0, 0.0, 1.0)
-
-#         self.center = Vec3(STARTING_POSITION[0], STARTING_POSITION[1], 0.0)
-#         self.altitude = STARTING_POSITION[2]
-#         self.node.set_pos(Vec3(self.center.x + self.RADIUS,
-#                                self.center.y,
-#                                self.altitude))
-
-# class Tree(EnvObj):
-#     def __init__(self, parent, STARTING_POSITION):
-#         self.node = base.loader.load_model("assets/cube.obj") #make blender file for this?
-#         super().__init__(parent, STARTING_POSITION, True)
-#         self.collisionNode = CollisionNode("tree")  #need unique ids for nav purposes?
-#         self.collisionShape = CollisionBox(self.center, 0, 0, 0)  #can collisionPolygons get the shape from obj files?
-#     pass
-
-# class Shrub(EnvObj):
-#     def __init__(self, parent, STARTING_POSITION):
-#         self.node = base.loader.load_model("assets/sphere.obj")
-#         super().__init__(parent, STARTING_POSITION, True)
-#         self.collisionNode = CollisionNode("shrub")
-#         self.collisionShape = CollisionSphere(self.center, 0, 0, 0)
-#     pass
-
-# class Rock(EnvObj):
-#     def __init__(self, parent, STARTING_POSITION):
-#         self.node = base.loader.load_model("assets/sphere.obj")
-#         super().__init__(parent, STARTING_POSITION, True)
-#         self.collisionNode = CollisionNode("rock")
-#         self.stopCollisionShape = CollisionSphere(self.center, 0, 0, 0)
-#     pass
+    
