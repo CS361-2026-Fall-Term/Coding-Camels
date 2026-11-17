@@ -60,7 +60,6 @@ class HeatmapVisualizer:
                 if not bounds:
                     continue
                 min_x, max_x, min_y, max_y = bounds
-                print(f"  Cell ({c}, {r}) bounds: X[{min_x:.1f}, {max_x:.1f}] Y[{min_y:.1f}, {max_y:.1f}] val={val:.3f}")
 
                 # Set Z to a high altitude (e.g. 500m) so they are clearly visible floating above terrain
                 z_tl = 500.0
