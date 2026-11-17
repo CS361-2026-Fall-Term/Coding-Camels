@@ -30,7 +30,6 @@ from app.config import (
     RAIN_SENSOR_RANGE_FACTOR,
 )
 from ui.grid_visualizer import GridVisualizer
-from ui.heatmap_visualizer import HeatmapVisualizer
 from mission.probability_map import ProbabilityMap
 
 # Events
@@ -58,6 +57,7 @@ from ui.lkp_screen import LKPScreen
 from ui.minimap_guidance import MinimapGuidance
 from ui.guidance_overlay import GuidanceOverlay
 from ui.search_progress_overlay import SearchProgressOverlay
+from ui.tutorial_overlay import TutorialOverlay
 
 
 import math
@@ -69,15 +69,15 @@ import math
 DESTINATION_POSITION = [0, 0, 0]
 MAIN_CAMERA_MASK = BitMask32.bit(0)
 MINIMAP_CAMERA_MASK = BitMask32.bit(1)
-HEATMAP_CAMERA_MASK = BitMask32.bit(2)
 
 class App(ShowBase):
     def __init__(self):
         ShowBase.__init__(self)
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
-    def _launch_simulation(self, selection, age, mobility_score):
+    def _launch_simulation(self, selection, age, mobility_score, show_tutorial=False):
         self.is_raining = False
+        self.simulation_started = False
         self.map_selection = selection
         self.person_age = age
         self.person_mobility_score = mobility_score
@@ -91,10 +91,15 @@ class App(ShowBase):
         self._setup_debug()
         self._setup_camera_controller()    # ← after debug, so self.debug exists
         self.mission = MissionController(self.events, self)
+        self.person_mobility_score = mobility_score
+        self.show_tutorial = show_tutorial
         self._setup_ui()
         self.taskMgr.add(self.update, "update")
-
-        self.mission.start_mission()
+        
+        self.taskMgr.add(self.update, "update")
+        if self.tutorial is None:
+            self._begin_mission()
+        
 
     # ------------------------------------------------------------------
     # Construction
@@ -131,14 +136,9 @@ class App(ShowBase):
             mobility_score=self.person_mobility_score,
         )
         print("LKP local XY:", self.probability_map.lkp_x, self.probability_map.lkp_y)
-                # Initialize and draw grid visualizer on terrain
+        # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
         self.grid_visualizer.root_node.hide(MAIN_CAMERA_MASK)
-
-        # Initialize heatmap visualizer visible exclusively in the heatmap window
-        self.heatmap_visualizer = HeatmapVisualizer(
-            self.render, self.world.terrain, self.probability_map, HEATMAP_CAMERA_MASK
-        )
 
         # Place person based on the probability grid
         person_x, person_y = self.probability_map.sample_person_position()
@@ -146,12 +146,9 @@ class App(ShowBase):
         print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
 
     def _setup_minimap(self):
-        self.minimap = Minimap(self, self.world.terrain, title="Minimap", origin=(50, 100))
+        self.minimap = Minimap(self, self.world.terrain)
         self.cam.node().setCameraMask(MAIN_CAMERA_MASK)
         self.minimap.camera.node().setCameraMask(MINIMAP_CAMERA_MASK)
-        self.heatmap = Minimap(self, self.world.terrain, title="Heatmap", origin=(900, 100))
-        self.heatmap.camera.node().setCameraMask(HEATMAP_CAMERA_MASK)
-
         self.droneCamera = self.camera
 
     def _setup_drone(self):
@@ -271,10 +268,17 @@ class App(ShowBase):
             on_confirm=self.mission.confirm_sighting,
         )
 
+        self.tutorial = (
+            TutorialOverlay(self, on_close=self._begin_mission)
+            if self.show_tutorial else None
+        )
+
     def _restart_simulation(self):
         # For now, exiting the app is the cleanest way to fully reset state.
         # In the future, you can implement a proper teardown() and re-run _launch_simulation().
         self.userExit()
+
+
 
     # ------------------------------------------------------------------
     # Navigation + Camera state
@@ -382,6 +386,11 @@ class App(ShowBase):
     # Mission-facing state
     # ------------------------------------------------------------------
 
+    def _begin_mission(self):
+        if self.simulation_started:
+            return
+        self.simulation_started = True
+        self.mission.start_mission()
 
     def _sync_destination_from_queue(self):
         """Push the current waypoint Z and the current cell to the HUD."""
@@ -440,6 +449,8 @@ class App(ShowBase):
     # Per frame
     # ------------------------------------------------------------------
     def update(self, task):
+        if not self.simulation_started:
+            return task.cont
         dt = globalClock.getDt()
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
@@ -526,7 +537,6 @@ class App(ShowBase):
             self.waypoint_markers.refresh(self.drone.waypoints)
 
         self.minimap.update_drone_marker(self.drone)
-        self.heatmap_visualizer.update()
         self.minimap_guidance.tick()
         self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
         return task.cont

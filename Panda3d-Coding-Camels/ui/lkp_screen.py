@@ -1,5 +1,5 @@
 """Pre-simulation Corvallis LKP entry screen."""
-from direct.gui.DirectGui import DirectEntry, DirectFrame, DirectLabel, DirectButton
+from direct.gui.DirectGui import DirectEntry, DirectFrame, DirectLabel, DirectButton, DirectCheckButton
 
 from world.map_selection import coordinate_limits, parse_lkp
 
@@ -82,18 +82,32 @@ class LKPScreen:
             parent=self.panel,
             command=self.submit,
         )
+
+        self.tutorial_check = DirectCheckButton(
+            text="Show tutorial during simulation",
+            text_fg=(0.12, 0.18, 0.24, 1),
+            scale=0.045,
+            pos=(0, 0, -0.52),
+            indicatorValue=0,          # set to 1 to default to checked
+            boxPlacement="left",
+            boxBorder=0.08,
+            boxRelief=None,
+            frameColor=(1, 1, 1, 1),
+            parent=self.panel,
+        )
         self.button = DirectButton(
             text="Start Simulation",
             text_fg=(1, 1, 1, 1),
             frameColor=(0.12, 0.36, 0.58, 1),
             scale=0.052,
-            pos=(0, 0, -0.50),
+            pos=(0, 0, -0.65),         
             parent=self.panel,
             command=self.submit,
         )
         self.error = DirectLabel(
             text="", text_fg=(0.72, 0.12, 0.12, 1),
-            scale=0.028, pos=(0, 0, -0.69), parent=self.panel,
+            scale=0.028, pos=(0, 0, -0.77),   
+            parent=self.panel,
         )
 
     def submit(self, *_):
@@ -129,5 +143,7 @@ class LKPScreen:
         self.error["text"] = "\n".join(errors)
         if errors:
             return
+        show_tutorial = bool(self.tutorial_check["indicatorValue"])
+        print("LKP: show_tutorial =", show_tutorial)
         self.panel.destroy()
-        self.on_submit(selection, age, mobility)
+        self.on_submit(selection, age, mobility, show_tutorial)
