@@ -31,6 +31,7 @@ from app.config import (
 )
 from ui.grid_visualizer import GridVisualizer
 from mission.probability_map import ProbabilityMap
+from ui.heatmap_visualizer import HeatmapVisualizer
 
 # Events
 from app.events import (EventBus, MissionStarted, PersonDetected,
@@ -69,6 +70,7 @@ import math
 DESTINATION_POSITION = [0, 0, 0]
 MAIN_CAMERA_MASK = BitMask32.bit(0)
 MINIMAP_CAMERA_MASK = BitMask32.bit(1)
+HEATMAP_CAMERA_MASK = BitMask32.bit(2)
 
 class App(ShowBase):
     def __init__(self):
@@ -139,16 +141,21 @@ class App(ShowBase):
         # Initialize and draw grid visualizer on terrain
         self.grid_visualizer = GridVisualizer(self.render, self.loader, self.world.terrain)
         self.grid_visualizer.root_node.hide(MAIN_CAMERA_MASK)
-
+        # Initialize heatmap visualizer visible exclusively in the heatmap window
+        self.heatmap_visualizer = HeatmapVisualizer(
+            self.render, self.world.terrain, self.probability_map, HEATMAP_CAMERA_MASK
+        )
         # Place person based on the probability grid
         person_x, person_y = self.probability_map.sample_person_position()
         self.world.initialize_person((person_x, person_y))
         print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
 
     def _setup_minimap(self):
-        self.minimap = Minimap(self, self.world.terrain)
+        self.minimap = Minimap(self, self.world.terrain, title="Minimap", origin=(50, 100))
         self.cam.node().setCameraMask(MAIN_CAMERA_MASK)
         self.minimap.camera.node().setCameraMask(MINIMAP_CAMERA_MASK)
+        self.heatmap = Minimap(self, self.world.terrain, title="Heatmap", origin=(900, 100))
+        self.heatmap.camera.node().setCameraMask(HEATMAP_CAMERA_MASK)
         self.droneCamera = self.camera
 
     def _setup_drone(self):
@@ -537,6 +544,7 @@ class App(ShowBase):
             self.waypoint_markers.refresh(self.drone.waypoints)
 
         self.minimap.update_drone_marker(self.drone)
+        self.heatmap_visualizer.update()
         self.minimap_guidance.tick()
         self.hud.tick(dt, getattr(self.lidar, "last_detections", []))
         return task.cont
