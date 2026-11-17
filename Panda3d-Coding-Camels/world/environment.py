@@ -1,5 +1,8 @@
 from panda3d.core import CollisionNode, CollisionTube, CollisionSphere, Point3, BitMask32
-from world.collision_masks import add_lidar_collision_box
+from world.collision_masks import (
+    add_lidar_collision_box,
+    add_lidar_collision_shapes,
+)
 import random
 import math
 
@@ -30,8 +33,11 @@ class EnvironmentObject:
         instance.setH(random.uniform(0, 360))
         instance.setScale(random.uniform(MIN_OBJECT_SCALE, MAX_OBJECT_SCALE))
         instance.setTag("object_type", self.__class__.__name__.lower())
-        add_lidar_collision_box(instance)
+        self.add_lidar_collision(instance)
         return instance
+
+    def add_lidar_collision(self, instance):
+        add_lidar_collision_box(instance)
 
 
 # --------------------------------------------------
@@ -42,10 +48,36 @@ class Tree(EnvironmentObject):
 
     def __init__(self, collision_node, model, render):
         self.height = 8.0
-        self.radius = 0.5
+        self.radius = 0.3
 
         super().__init__(collision_node, model, render)
 
+    def add_lidar_collision(self, instance):
+        bounds = self.model.getTightBounds(self.model)
+        if bounds is None:
+            raise RuntimeError("Cannot determine bounds for the tree model.")
+
+        minimum, maximum = bounds
+        model_height = maximum.y - minimum.y
+        canopy_bottom = minimum.y + model_height * 0.32
+        canopy_center = Point3(
+            (minimum.x + maximum.x) / 2,
+            (canopy_bottom + maximum.y) / 2,
+            (minimum.z + maximum.z) / 2,
+        )
+        canopy_radius = max(
+            (maximum.x - minimum.x) / 2,
+            (maximum.y - canopy_bottom) / 2,
+            (maximum.z - minimum.z) / 2,
+            0.001,
+        )
+        trunk = CollisionTube(
+            Point3(0, minimum.y, 0),
+            Point3(0, max(canopy_bottom, minimum.y + 0.001), 0),
+            self.radius,
+        )
+        branches = CollisionSphere(canopy_center, canopy_radius)
+        add_lidar_collision_shapes(instance, (trunk, branches))
 
     def add_collision(self, x, y, z):
         trunk = CollisionTube(Point3(x, y, z), Point3(x, y, z + self.height), self.radius)
