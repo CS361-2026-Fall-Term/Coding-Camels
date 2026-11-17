@@ -35,6 +35,7 @@ from ui.heatmap_visualizer import HeatmapVisualizer
 
 # Events
 from app.events import (EventBus, MissionStarted, PersonDetected,
+    TreeOverflightRequired,
     GuidanceReceived, GuidanceApplied, GuidanceCleared,
     CellSweepStarted, CellCleared, CellSweepAbandoned, 
     )
@@ -109,6 +110,9 @@ class App(ShowBase):
 
     def _setup_events(self):
         self.events = EventBus()
+        self.events.subscribe(
+            TreeOverflightRequired, self._on_tree_overflight_required
+        )
         self.mission_log = MissionLog(self.events)
         self._persons_detected: set[int] = set()
         self._priority_cells: set[tuple[int, int]] = set()   # (col, row)
@@ -172,6 +176,8 @@ class App(ShowBase):
         self.drone_is_done = False
         self.navigation_paused = False
         self._drone_agl = DEFAULT_DRONE_AGL
+        self._temporary_tree_clearance_z = None
+        self._temporary_agl_waypoint = None
 
         # Cache drone bounds for ground clamping.
         lower, upper = self.drone.node.getTightBounds(self.render)
@@ -360,7 +366,7 @@ class App(ShowBase):
 
         self._sync_destination_from_queue()
         self.waypoint_markers.refresh(self.drone.waypoints)
-        self.hud.set_drone_agl(self._drone_agl)
+        self.hud.set_drone_agl(self._effective_agl())
         self.hud.log(f"AGL set to {self._drone_agl:.1f}")
 
     def set_drone_speed(self, value):
@@ -388,6 +394,75 @@ class App(ShowBase):
         the body's bottom. The gap between center and bottom is -bottom_offset.
         """
         return self._drone_agl - self.drone_bottom_offset
+
+    def _effective_agl(self, ground_z=None):
+        agl = self._drone_agl
+        if self._temporary_tree_clearance_z is not None:
+            if ground_z is None:
+                ground_z = self.world.terrain.get_z(
+                    self.drone.position.x, self.drone.position.y,
+                )
+            agl = max(
+                agl,
+                self._temporary_tree_clearance_z
+                - ground_z
+                + self.drone_bottom_offset,
+            )
+        return agl
+
+    def _active_center_clearance(self, ground_z=None):
+        return self._effective_agl(ground_z) - self.drone_bottom_offset
+
+    def begin_temporary_tree_overflight(self, minimum_center_z):
+        """Raise the active waypoint's AGL until that waypoint is reached."""
+        waypoint = self.drone.current_waypoint
+        if waypoint is None:
+            return False
+
+        ground_z = self.world.terrain.get_z(
+            self.drone.position.x, self.drone.position.y,
+        )
+        previous_agl = self._effective_agl()
+        if self._temporary_agl_waypoint is not waypoint:
+            self._temporary_agl_waypoint = waypoint
+            self._temporary_tree_clearance_z = minimum_center_z
+        else:
+            self._temporary_tree_clearance_z = max(
+                self._temporary_tree_clearance_z, minimum_center_z,
+            )
+
+        target_z = ground_z + self._active_center_clearance(ground_z)
+        waypoint.setZ(max(waypoint.z, target_z))
+        self._sync_destination_from_queue()
+        self.waypoint_markers.refresh(self.drone.waypoints)
+        effective_agl = self._effective_agl(ground_z)
+        self.hud.set_drone_agl(effective_agl)
+        if effective_agl > previous_agl + 0.05:
+            self.hud.log(
+                "LIDAR: Temporarily raising AGL to "
+                f"{effective_agl:.1f} m to clear a tree."
+            )
+        return True
+
+    def _on_tree_overflight_required(self, event):
+        self.begin_temporary_tree_overflight(event.minimum_center_z)
+
+    def _clear_temporary_tree_overflight(self):
+        was_active = self._temporary_tree_clearance_z is not None
+        self._temporary_tree_clearance_z = None
+        self._temporary_agl_waypoint = None
+        self.hud.set_drone_agl(self._drone_agl)
+        if was_active:
+            self.hud.log(
+                f"LIDAR: Restored AGL to {self._drone_agl:.1f} m."
+            )
+
+    def _clear_stale_temporary_tree_overflight(self):
+        if (
+            self._temporary_agl_waypoint is not None
+            and self._temporary_agl_waypoint is not self.drone.current_waypoint
+        ):
+            self._clear_temporary_tree_overflight()
 
     # ------------------------------------------------------------------
     # Mission-facing state
@@ -462,6 +537,7 @@ class App(ShowBase):
 
         # 1. Tick the mission (handles timeouts and new cell sweeps)
         self.mission.tick(dt)
+        self._clear_stale_temporary_tree_overflight()
         # Battery = fraction of the mission time budget still remaining.
         # Clamped because dt can overshoot the budget by one frame.
         remaining = 1.0 - (self.mission.time_elapsed / self.mission.time_budget)
@@ -485,7 +561,7 @@ class App(ShowBase):
             ground_z = self.world.terrain.get_z(
                 self.drone.position.x, self.drone.position.y,
             )
-            target_z = ground_z + self._center_clearance()
+            target_z = ground_z + self._active_center_clearance(ground_z)
             if abs(wp.z - target_z) > 0.05:
                 wp.setZ(target_z)
                 DESTINATION_POSITION[2] = target_z
@@ -535,9 +611,16 @@ class App(ShowBase):
             and self.mission.state in (MissionState.SEARCHING, MissionState.AWAITING_CONFIRMATION)
         ):
             while self.drone.has_waypoints() and self.drone.waypoint_reached():
+                completed_tree_overflight = (
+                    self._temporary_agl_waypoint is self.drone.current_waypoint
+                )
                 self.drone.advance_waypoint()
+                if completed_tree_overflight:
+                    self._clear_temporary_tree_overflight()
                 popped = True
                 self.mission.on_waypoint_reached()
+                if completed_tree_overflight:
+                    break
 
         if popped:
             self._sync_destination_from_queue()

@@ -30,10 +30,30 @@ def add_lidar_collision_box(node):
     half_y = max((object_max.y - object_min.y) / 2, 0.001)
     half_z = max((object_max.z - object_min.z) / 2, 0.001)
 
+    return add_lidar_collision_shapes(
+        node,
+        (CollisionBox(center, half_x, half_y, half_z),),
+    )
+
+
+def add_lidar_collision_shapes(node, solids):
+    """Attach custom collision solids to a tagged scene object for LIDAR."""
+    object_type = node.getNetTag("object_type")
+    if object_type == "":
+        return None
+
+    if node.hasPythonTag("lidar_collision_node"):
+        return node.getPythonTag("lidar_collision_node")
+
+    solids = tuple(solids)
+    if not solids:
+        raise ValueError("At least one LIDAR collision solid is required.")
+
     collision_node = CollisionNode(f"{node.getName()}_lidar_collision")
     collision_node.setFromCollideMask(BitMask32.allOff())
     collision_node.setIntoCollideMask(LIDAR_COLLISION_MASK)
-    collision_node.addSolid(CollisionBox(center, half_x, half_y, half_z))
+    for solid in solids:
+        collision_node.addSolid(solid)
 
     collision_node_path = node.attachNewNode(collision_node)
     collision_node_path.setPythonTag("lidar_object", node)

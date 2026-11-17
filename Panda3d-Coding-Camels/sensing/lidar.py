@@ -73,6 +73,7 @@ class LidarController:
         # Avoidance state — now owned by AvoidancePlanner
         self.planner = AvoidancePlanner(
             app=self.app,
+            events=self.app.events,
             navigation=self.navigation,
             speed=speed,
             scan_interval=self.scan_interval,
@@ -305,7 +306,7 @@ class LidarController:
 
     @property
     def last_scan_had_obstacle(self):
-        return any(d.object_type == "building" for d in self.last_detections)
+        return bool(get_obstacle_detections(self.last_detections))
 
     def get_distance(self, detection):
         return detection.distance

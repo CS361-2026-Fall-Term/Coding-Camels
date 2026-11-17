@@ -93,3 +93,52 @@ class GroundHeightIndex:
                 height = max(p[2] for p in points)
                 highest = height if highest is None else max(highest, height)
         return highest
+
+    def height_at(self, x, y):
+        """
+        Return terrain height at a specific XY coordinate.
+
+        Uses the spatial grid to find nearby triangles,
+        then interpolates the height within the triangle.
+
+        Returns None if the coordinate is outside the terrain.
+        """
+
+        # Find the spatial grid cell containing the point.
+        cell = (floor(x / self.cell_size), floor(y / self.cell_size))
+        candidates = self.cells.get(cell, ())
+
+        for index in candidates:
+            bounds, points = self.triangles[index]
+            a, b, c = points
+
+            # Check triangle boundaries.
+            if (
+                x < bounds[0] - 1e-7 or
+                x > bounds[2] + 1e-7 or
+                y < bounds[1] - 1e-7 or
+                y > bounds[3] + 1e-7
+            ):
+                continue
+
+            # Calculate barycentric coordinates.
+            denominator = ( (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]))
+
+            if abs(denominator) < 1e-10:
+                continue
+
+            u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / denominator
+
+            v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / denominator
+
+            w = 1.0 - u - v
+
+            # Check whether the point is inside the triangle.
+            tolerance = 1e-7
+
+            if (u >= -tolerance and v >= -tolerance and w >= -tolerance):
+                # Interpolate terrain elevation.
+                z = (u * a[2] + v * b[2] + w * c[2])
+                return z
+
+        return None

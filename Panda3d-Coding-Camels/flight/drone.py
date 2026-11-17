@@ -37,6 +37,11 @@ class Drone:
         # Physical bounds exclude the decorative heading arrow.
         self.collision_bounds = self.node.getTightBounds(self.node)
 
+        #!!!Set collision mask here!!!
+        # drone_collision_node.setFromCollideMask(DRONE_MASK)
+        # drone_collision_node.setIntoCollideMask(BitMask32.allOff())
+
+
         self.center = Vec3(STARTING_POSITION[0], STARTING_POSITION[1], 0.0)
         self.altitude = STARTING_POSITION[2]
         self.node.set_pos(Vec3(self.center.x,
@@ -79,7 +84,7 @@ class Drone:
         # Altitude / Throttle controls (Spacebar & Left Control)
         acceptor.accept("space",       self._set_key, ["up", True])
         acceptor.accept("space-up",    self._set_key, ["up", False])
-        acceptor.accept("control",     self._set_key, ["down", True])
+        acceptor.accept("control",     self._set_key, ["down", True])   #Shift instead of control? more accessible?
         acceptor.accept("control-up",  self._set_key, ["down", False])
 
         # Rotation / Yaw controls (Q & E)

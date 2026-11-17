@@ -1,6 +1,8 @@
 """Pure helper functions shared across sensing and flight layers."""
 from panda3d.core import Point3
 
+LIDAR_OBSTACLE_TYPES = frozenset(("building", "tree", "shrub", "rock"))
+
 
 def get_object_bounds(render, node):
     """Return (min: Point3, max: Point3) world-space bounds, or None."""
@@ -40,5 +42,5 @@ def extract_obstacle_info(detections):
 
 
 def get_obstacle_detections(detections):
-    """Return mapped buildings that LIDAR must avoid."""
-    return [d for d in detections if d.object_type == "building"]
+    """Return detected buildings and environmental objects that flight must avoid."""
+    return [d for d in detections if d.object_type in LIDAR_OBSTACLE_TYPES]

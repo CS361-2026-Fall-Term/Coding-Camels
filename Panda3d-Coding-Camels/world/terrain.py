@@ -6,12 +6,14 @@ from panda3d.core import (
     TexGenAttrib,
 )
 from world.ground_collision import GroundHeightIndex
+from world.environment import EnvironmentGenerator
 from world.map_selection import MAP_SIZE_M, SPLIT_OBJECT_HORIZONTAL_FACTOR
 from world.collision_masks import LIDAR_COLLISION_MASK
 
 
 ELEVATION_OFFSET = 0.0
-from app.config import TERRAIN_SCALE as CONFIG_TERRAIN_SCALE
+ENV_DENSITY = 1000  #??? should this calculate based on CONFIG_TERRAIN_SCALE?
+from app.config import STARTING_POSITION, TERRAIN_SCALE as CONFIG_TERRAIN_SCALE
 SPLIT_OBJECT_VERTICAL_OFFSET = -92.3 * CONFIG_TERRAIN_SCALE
 
 
@@ -34,6 +36,7 @@ class Terrain:
         self._load_and_style(loader, model_path, map_selection,
                              road_model_path, building_model_path)
         self._setup_ray()
+        self._setup_env_objects(loader)
 
         # Cached for clamp_drone: skip max_height until the drone moves.
         self._cached_xy = None
@@ -283,7 +286,8 @@ class Terrain:
                 return z_general, surface
                 
         return 0.0, "Terrain"
-        # ------------------------------------------------------------------
+    
+    # ------------------------------------------------------------------
     # Z QUERY
     # ------------------------------------------------------------------
 
@@ -327,3 +331,20 @@ class Terrain:
             minimum_z = self._cached_height - bottom_offset + min_agl
             if position.z < minimum_z:
                 drone.node.setZ(self.render, minimum_z)
+
+    # ------------------------------------------------------------------
+    # ENVIRONMENT GENERATION
+    # ------------------------------------------------------------------
+    
+    def _setup_env_objects(self, loader):
+        self.environment_generator = EnvironmentGenerator(
+            render=self.render,
+            loader=loader,
+            get_ground_height=self.get_surface_info,
+            terrain_bounds=(self._bounds_min, self._bounds_max),
+            chunk_size=100,
+            protected_positions=(STARTING_POSITION[:2],),
+        )
+
+        self.environment_generator.generate(number_of_objects=ENV_DENSITY)
+        print("Generation complete!     :)")

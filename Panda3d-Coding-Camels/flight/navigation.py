@@ -98,9 +98,23 @@ class NavigationController:
                 )
                 if destination_blocker is not None:
                     self.planner.remember_obstacles([destination_blocker])
-                    self.planner.stop_for_blocked_destination(
-                        destination_blocker, current_destination
+                    raised_target = self.planner.raise_waypoint_for_tree(
+                        destination_blocker
                     )
+                    if raised_target is not None:
+                        current_destination = raised_target
+                        destination = [
+                            current_destination.x,
+                            current_destination.y,
+                            current_destination.z,
+                        ]
+                        self.planner.trip_destination = Point3(
+                            current_destination
+                        )
+                    else:
+                        self.planner.stop_for_blocked_destination(
+                            destination_blocker, current_destination
+                        )
 
         # ----------------------------------------------------------
         # MANUAL CONTROL
@@ -162,20 +176,19 @@ class NavigationController:
                 ]
                 detections = self.sensing.get_detected_objects([current_waypoint])
                 obstacle_detections = self.sensing.get_obstacle_detections(detections)
-                if obstacle_detections:
+                self.planner.remember_obstacles(obstacle_detections)
+                new_obstacles = self.planner.get_unplanned_obstacles(
+                    obstacle_detections
+                )
+                if new_obstacles:
                     current_pos = Point3(drone.node.getPos(render))
-                    self.planner.remember_obstacles(obstacle_detections)
-                    known_obstacles = self.planner.get_known_obstacles()
-                    known_rectangles = self.planner.get_expanded_obstacle_rectangles(
-                        known_obstacles
-                    )
-                    if not self.planner.segment_is_clear(
-                        current_pos, current_waypoint, known_rectangles
+                    if not self.planner.path_is_clear_3d(
+                        [current_pos, current_waypoint], new_obstacles,
                     ):
                         self.planner.start_avoidance(
-                            obstacle_detections[0],
+                            new_obstacles[0],
                             self.planner.avoidance_target,
-                            obstacle_detections,
+                            new_obstacles,
                         )
                         if self.planner.avoidance_active:
                             self.planner.update_avoidance(dt)

@@ -1,8 +1,12 @@
 """Obstacle avoidance: visibility-graph path planning + maneuver execution."""
 import math
 from panda3d.core import Point3, Vec3
+from app.events import TreeOverflightRequired
 from flight.movement import move_toward
 from sensing.helpers import get_object_bounds
+
+TREE_OVERFLIGHT_EXTRA_CLEARANCE = 5.0
+
 
 def calculate_overflight_height(
     obstacle_top_z,
@@ -29,9 +33,11 @@ class AvoidancePlanner:
     dependencies instead.
     """
 
-    def __init__(self, app, navigation, speed, scan_interval, clearance_margin, lookahead_distance,
-                 path_corner_offset, drone_clearance):
+    def __init__(self, app, events, navigation, speed, scan_interval,
+                 clearance_margin, lookahead_distance, path_corner_offset,
+                 drone_clearance):
         self.app = app
+        self.events = events
         self.navigation = navigation
         self.speed = speed
         self.scan_interval = scan_interval
@@ -53,6 +59,7 @@ class AvoidancePlanner:
         self.destination_blocked_obstacle = None
         self.trip_destination = None
         self.known_obstacles = {}
+        self.avoidance_obstacles = set()
         self.collision_clearance = {}
 
     # ------------------------------------------------------------------
@@ -66,6 +73,7 @@ class AvoidancePlanner:
         self.avoidance_target = None
         self.avoidance_blocked = False
         self.destination_blocked_obstacle = None
+        self.avoidance_obstacles.clear()
 
     def cancel_avoidance_for_manual(self):
         """Cancel any active avoidance when the user takes manual control."""
@@ -75,6 +83,7 @@ class AvoidancePlanner:
         self.avoid_obstacle = None
         self.avoidance_target = None
         self.avoidance_blocked = False
+        self.avoidance_obstacles.clear()
 
     # ------------------------------------------------------------------
     # PATH PLANNING (pure geometry, but uses self config)
@@ -307,40 +316,82 @@ class AvoidancePlanner:
                     return False
         return True
 
-    def create_above_avoidance_path(self, start, goal, obstacle_detections):
-        """Create a path that safely flies above detected obstacles."""
-        if not obstacle_detections:
-            return []
-    
+    def get_overflight_center_z(self, obstacle_detections, minimum_center_z):
         _, _, half_z = self.get_drone_half_dimensions()
-    
         highest_obstacle = max(
             detection.bounds[1].z
             for detection in obstacle_detections
         )
-    
-        minimum_center_z = max(start.z, goal.z)
-    
-        above_height = calculate_overflight_height(
+        overflight_clearance = self.clearance_margin
+        if any(
+            detection.object_type == "tree"
+            for detection in obstacle_detections
+        ):
+            overflight_clearance += TREE_OVERFLIGHT_EXTRA_CLEARANCE
+        return calculate_overflight_height(
             obstacle_top_z=highest_obstacle,
             drone_half_height=half_z,
-            clearance_margin=self.clearance_margin,
+            clearance_margin=overflight_clearance,
             path_corner_offset=self.path_corner_offset,
             minimum_center_z=minimum_center_z,
         )
-    
+
+    def raise_waypoint_for_tree(self, detection):
+        if detection.object_type != "tree" or self.navigation.route_active:
+            return None
+        waypoint = self.app.drone.current_waypoint
+        if waypoint is None:
+            return None
+
+        minimum_center_z = max(
+            waypoint.z, self.app.drone.position.z,
+        )
+        safe_center_z = self.get_overflight_center_z(
+            [detection], minimum_center_z,
+        )
+        self.events.emit(TreeOverflightRequired(safe_center_z))
+        target = Point3(waypoint)
+        target.z = max(target.z, safe_center_z)
+        self.trip_destination = Point3(target)
+        return target
+
+    def create_above_avoidance_path(self, start, goal, obstacle_detections):
+        """Create a path that safely flies above detected obstacles."""
+        if not obstacle_detections:
+            return []
+
+        minimum_center_z = max(start.z, goal.z)
+        above_height = self.get_overflight_center_z(
+            obstacle_detections, minimum_center_z,
+        )
+
         path = [
             Point3(start.x, start.y, above_height),
             Point3(goal.x, goal.y, above_height),
             Point3(goal),
         ]
-    
+
         full_path = [Point3(start)] + path
-    
+
         if self.path_is_clear_3d(full_path, obstacle_detections):
             return path
-    
+
         return []
+
+    def _choose_avoidance_path(self, start, goal, obstacle_detections, rectangles):
+        if any(detection.object_type == "tree" for detection in obstacle_detections):
+            path = self.create_above_avoidance_path(
+                start, goal, obstacle_detections,
+            )
+            if path:
+                return path
+
+        path = self.create_avoidance_path(start, goal, rectangles)
+        if path:
+            return path
+        return self.create_above_avoidance_path(
+            start, goal, obstacle_detections,
+        )
 
 
     def create_local_avoidance_path(self, start, target, rectangles, detection):
@@ -370,6 +421,13 @@ class AvoidancePlanner:
     def remember_obstacles(self, detections):
         for detection in detections:
             self.known_obstacles[detection.object] = detection
+
+    def get_unplanned_obstacles(self, detections):
+        """Return detections not accounted for by the active avoidance path."""
+        return [
+            detection for detection in detections
+            if detection.object not in self.avoidance_obstacles
+        ]
 
     def get_known_obstacles(self):
         return list(self.known_obstacles.values())
@@ -427,9 +485,25 @@ class AvoidancePlanner:
                 target, known_obstacles
             )
             if destination_blocker is not None:
-                if self.destination_blocked_obstacle != destination_blocker.object:
+                raised_target = self.raise_waypoint_for_tree(
+                    destination_blocker
+                )
+                if raised_target is not None:
+                    target = raised_target
+                    horizontal_target = Point3(
+                        target.x, target.y, current_pos.z,
+                    )
+                    destination_blocker = self.get_destination_blocking_obstacle(
+                        target, known_obstacles
+                    )
+                if (
+                    destination_blocker is not None
+                    and self.destination_blocked_obstacle
+                    != destination_blocker.object
+                ):
                     self.stop_for_blocked_destination(destination_blocker, target)
-                return False
+                if destination_blocker is not None:
+                    return False
         blocking_detection = None
         for candidate in known_obstacles:
             candidate_rectangles = self.get_expanded_obstacle_rectangles([candidate])
@@ -444,12 +518,14 @@ class AvoidancePlanner:
             self.avoidance_index = 0
             self.avoidance_target = None
             self.avoidance_blocked = False
+            self.avoidance_obstacles.clear()
             return False
-        path = self.create_avoidance_path(current_pos, target, rectangles)
-        if not path:
-            path = self.create_above_avoidance_path(
-                current_pos, target, known_obstacles
-            )
+        raised_target = self.raise_waypoint_for_tree(blocking_detection)
+        if raised_target is not None:
+            target = raised_target
+        path = self._choose_avoidance_path(
+            current_pos, target, known_obstacles, rectangles,
+        )
         if not path:
             if not self.avoidance_blocked:
                 print("LIDAR: No safe avoidance path found.")
@@ -457,17 +533,21 @@ class AvoidancePlanner:
             self.avoidance_waypoints = []
             self.avoidance_index = 0
             self.avoidance_blocked = True
+            self.avoidance_obstacles.clear()
             return False
         self.avoidance_waypoints = path
         self.avoidance_index = 0
         self.avoidance_scan_elapsed = 0.0
         self.avoidance_target = Point3(target)
         self.avoid_obstacle = blocking_detection.object
+        self.avoidance_obstacles = {
+            obstacle.object for obstacle in known_obstacles
+        }
         self.avoidance_active = True
         self.avoidance_blocked = False
         print("LIDAR: Obstacle detected.")
         print("LIDAR: Pausing original flight path.")
-        print("LIDAR: Calculated a safe route around the obstacles.")
+        print("LIDAR: Calculated a safe route past the obstacles.")
         return True
 
     def update_avoidance(self, dt):
@@ -480,6 +560,7 @@ class AvoidancePlanner:
             self.avoid_obstacle = None
             self.avoidance_target = None
             self.avoidance_blocked = False
+            self.avoidance_obstacles.clear()
             print("LIDAR: Obstacle cleared.")
             print("LIDAR: Resuming original flight path.")
             return
