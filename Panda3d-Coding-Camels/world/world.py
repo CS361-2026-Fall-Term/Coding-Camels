@@ -19,8 +19,14 @@ class World:
         )
         self.map_selection = map_selection
 
-    def initialize_person(self, person_xy):
+    def initialize_person(self, person_xy, sample_position=None):
         """Reposition the person in the world."""
+        person_radius = MissingPerson.horizontal_spawn_radius(self.loader)
+        if sample_position is None:
+            sample_position = lambda: person_xy
+        person_xy = self.terrain.resolve_person_spawn(
+            person_xy, person_radius, sample_position,
+        )
         self.person = MissingPerson(
             self.render, self.loader, self.terrain.get_z ,
             person_xy[0], person_xy[1],

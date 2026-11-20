@@ -5,6 +5,7 @@ from panda3d.core import (
     BitMask32, Filename, NodePath, CollisionBox, SamplerState, TextureStage,
     TexGenAttrib,
 )
+import math
 from world.ground_collision import GroundHeightIndex
 from world.environment import EnvironmentGenerator
 from world.map_selection import MAP_SIZE_M, SPLIT_OBJECT_HORIZONTAL_FACTOR
@@ -295,6 +296,64 @@ class Terrain:
         """World-space z of the terrain at (x, y). Returns 0.0 if the ray misses."""
         z, _ = self.get_surface_info(x, y)
         return z
+
+    def is_person_spawn_clear(self, x, y, person_radius):
+        """Whether the person's horizontal footprint clears all obstacles."""
+        radius = max(0.0, person_radius)
+        if self.buildings_index and self.buildings_index.max_height(
+            x - radius, y - radius, x + radius, y + radius,
+        ) is not None:
+            return False
+
+        generator = getattr(self, "environment_generator", None)
+        if generator:
+            for obstacle_x, obstacle_y, obstacle_radius in generator.spawn_obstacles:
+                clearance = radius + obstacle_radius
+                if ((x - obstacle_x) ** 2 + (y - obstacle_y) ** 2
+                        < clearance ** 2):
+                    return False
+        return True
+
+    def resolve_person_spawn(self, person_xy, person_radius, sample_position,
+                             max_resamples=100):
+        """Retry blocked probability samples, then find the nearest clear point."""
+        x, y = person_xy
+        if self.is_person_spawn_clear(x, y, person_radius):
+            return x, y
+
+        for _ in range(max_resamples):
+            candidate_x, candidate_y = sample_position()
+            if self.is_person_spawn_clear(candidate_x, candidate_y, person_radius):
+                return candidate_x, candidate_y
+
+        step = 1.0
+        x_steps = int(math.ceil((self._bounds_max.x - self._bounds_min.x) / step))
+        y_steps = int(math.ceil((self._bounds_max.y - self._bounds_min.y) / step))
+        center_x = int(round((x - self._bounds_min.x) / step))
+        center_y = int(round((y - self._bounds_min.y) / step))
+        for ring in range(max(x_steps, y_steps) + 1):
+            ring_candidates = []
+            for dx in range(-ring, ring + 1):
+                for dy in range(-ring, ring + 1):
+                    if max(abs(dx), abs(dy)) != ring:
+                        continue
+                    candidate_x = self._bounds_min.x + (center_x + dx) * step
+                    candidate_y = self._bounds_min.y + (center_y + dy) * step
+                    if not (self._bounds_min.x <= candidate_x <= self._bounds_max.x
+                            and self._bounds_min.y <= candidate_y <= self._bounds_max.y):
+                        continue
+                    distance_squared = (candidate_x - x) ** 2 + (candidate_y - y) ** 2
+                    ring_candidates.append((distance_squared, candidate_x, candidate_y))
+            for _, candidate_x, candidate_y in sorted(ring_candidates):
+                _, surface = self.get_surface_info(candidate_x, candidate_y)
+                if surface != "Buildings" and self.is_person_spawn_clear(
+                    candidate_x, candidate_y, person_radius,
+                ):
+                    return candidate_x, candidate_y
+
+        # Keep startup alive even for a degenerate map with no clear terrain.
+        return ((self._bounds_min.x + self._bounds_max.x) / 2.0,
+                (self._bounds_min.y + self._bounds_max.y) / 2.0)
 
     def snapped_waypoint(self, x, y, clearance):
         """Return (x, y, terrain_z + clearance)."""

@@ -151,7 +151,9 @@ class App(ShowBase):
         )
         # Place person based on the probability grid
         person_x, person_y = self.probability_map.sample_person_position()
-        self.world.initialize_person((person_x, person_y))
+        self.world.initialize_person(
+            (person_x, person_y), self.probability_map.sample_person_position,
+        )
         print(f"Missing Person placed via probability grid at: ({person_x:.2f}, {person_y:.2f})")
 
     def _setup_minimap(self):
