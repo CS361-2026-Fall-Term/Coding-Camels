@@ -591,6 +591,7 @@ class App(ShowBase):
             if key in self._persons_detected:
                 continue
             self._persons_detected.add(key)
+            self.hud.set_detection_distance(det.distance)
             self.events.emit(PersonDetected(
                 position=det.position,
                 distance=det.distance,

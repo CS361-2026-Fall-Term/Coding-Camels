@@ -143,6 +143,17 @@ class HUD:
             align=TextNode.ALeft,
             mayChange=True,
         )
+        self._detection_distance_label = OnscreenText(
+            text="Detection Distance: --",
+            parent=self._instructions_frame,
+            pos=(0.03, -1.10),
+            scale=0.04,
+            fg=(1.0, 1.0, 0.5, 1.0),
+            shadow=(0, 0, 0, 0.8),
+            shadowOffset=(0.0015, 0.0015),
+            align=TextNode.ALeft,
+            mayChange=True,
+        )
 
     def _build_log_panel(self):
         self._log_frame = DirectFrame(
@@ -232,8 +243,9 @@ class HUD:
             self._weather_label.setText("WEATHER: CLEAR")
             self._weather_label.setFg((0.7, 0.9, 1.0, 1.0))
 
-    def set_searched_cells_count(self, searched, total=100):
-        self._search_progress_label.setText(f"Cells Searched: {searched} / {total}")
+    def set_detection_distance(self, distance: float) -> None:
+        """Display the distance from the drone when the person was first detected."""
+        self._detection_distance_label.setText(f"Detection Distance: {distance:.1f}m")
 
     def set_battery(self, percent):
         """Show remaining mission time as a battery percentage (0–100).
