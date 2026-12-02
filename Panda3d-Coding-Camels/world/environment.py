@@ -168,6 +168,7 @@ class EnvironmentGenerator:
         self.protected_positions = tuple(
             (position[0], position[1]) for position in protected_positions
         )
+        self.spawn_obstacles = []
         self.spawn_exclusion_radius = self._get_spawn_exclusion_radius()
 
         self.chunks = {}
@@ -308,6 +309,7 @@ class EnvironmentGenerator:
             obj.add_collision(local_x, local_y, z)
             obj.add_visual(x, y, z)
 
+            self.spawn_obstacles.append((x, y, obj.radius))
 
             positions.append((x, y, z))
 
@@ -319,4 +321,3 @@ class EnvironmentGenerator:
         )
 
         return positions
-    
