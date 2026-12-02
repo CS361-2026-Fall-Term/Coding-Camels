@@ -24,12 +24,17 @@ class FrustumVisual:
         aspect = self.lens.getAspectRatio() or 1.0
         near = max(self.lens.getNear(), 0.1)
         far = min(self.lens.getFar(), self.range_cap)
-        tan_half = math.tan(fov_y / 2)
+        
+        # CameraSensor uses horizontal and vertical FOV from set_fov(h, v)
+        # Let's get both vertical and horizontal FOV tangents correctly
+        fov_h, fov_v = self.lens.getFov()
+        tan_half_v = math.tan(math.radians(fov_v) / 2.0)
+        tan_half_h = math.tan(math.radians(fov_h) / 2.0)
 
-        hw_n = near * tan_half * aspect
-        hh_n = near * tan_half
-        hw_f = far * tan_half * aspect
-        hh_f = far * tan_half
+        hw_n = near * tan_half_h
+        hh_n = near * tan_half_v
+        hw_f = far * tan_half_h
+        hh_f = far * tan_half_v
 
         near_rect = [
             Point3(-hw_n, near, -hh_n),

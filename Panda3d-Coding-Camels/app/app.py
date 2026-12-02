@@ -78,8 +78,7 @@ class App(ShowBase):
         ShowBase.__init__(self)
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
-    def _launch_simulation(self, selection, age, mobility_score, show_tutorial=False):
-        self.is_raining = False
+    def _launch_simulation(self, selection, age, mobility_score, show_tutorial=False, is_raining=False):
         self.simulation_started = False
         self.map_selection = selection
         self.person_age = age
@@ -96,9 +95,12 @@ class App(ShowBase):
         self.mission = MissionController(self.events, self)
         self.person_mobility_score = mobility_score
         self.show_tutorial = show_tutorial
+        self.is_raining = is_raining
         self._setup_ui()
-        self.taskMgr.add(self.update, "update")
         
+        # Apply initial rain state to sensors and visual effects
+        self._set_raining(self.is_raining)
+
         self.taskMgr.add(self.update, "update")
         if self.tutorial is None:
             self._begin_mission()
@@ -246,7 +248,6 @@ class App(ShowBase):
         self.drone.bind_keys(self)
         self.accept("t", self._toggle_navigation)
         self.accept("x", self._toggle_camera_auto_aim)
-        self.accept("r", self._toggle_rain)
         self.accept("i", self._report_weather)
         self.accept("escape", self.userExit)
         self.hud = HUD(
@@ -256,10 +257,12 @@ class App(ShowBase):
                 terrain_clearance=DEFAULT_DRONE_AGL,
                 drone_bottom_offset=self.drone_bottom_offset,   # ← new
                 )
+    
         self.rain_effect = RainEffect(self)
+
         self.hud.set_drone_agl(self._drone_agl)
         self.hud.set_weather_status(self.is_raining)
-        
+        self._toggle_rain
         self.speed_and_AGL_input = SpeedAndAGLInput(
                 base=self,
                 task_mgr=self.taskMgr,

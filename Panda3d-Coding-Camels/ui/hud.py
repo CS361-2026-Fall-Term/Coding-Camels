@@ -62,7 +62,6 @@ class HUD:
             "X          Toggle Camera Follow\n"
             "T          Pause Auto Navigation\n"
             "C          Toggle Debug\n"
-            "R          Toggle Rain\n"
             "I          Report Weather\n"
             "Escape     Quit"
         )
