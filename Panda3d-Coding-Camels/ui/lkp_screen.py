@@ -95,12 +95,24 @@ class LKPScreen:
             frameColor=(1, 1, 1, 1),
             parent=self.panel,
         )
+        self.rain_check = DirectCheckButton(
+            text="Rainy weather (on/off)",
+            text_fg=(0.12, 0.18, 0.24, 1),
+            scale=0.045,
+            pos=(0, 0, -0.6),
+            indicatorValue=0,          # set to 1 to default to checked
+            boxPlacement="left",
+            boxBorder=0.08,
+            boxRelief=None,
+            frameColor=(1, 1, 1, 1),
+            parent=self.panel,
+        )
         self.button = DirectButton(
             text="Start Simulation",
             text_fg=(1, 1, 1, 1),
             frameColor=(0.12, 0.36, 0.58, 1),
             scale=0.052,
-            pos=(0, 0, -0.65),         
+            pos=(0, 0, -0.68),         
             parent=self.panel,
             command=self.submit,
         )
@@ -144,6 +156,7 @@ class LKPScreen:
         if errors:
             return
         show_tutorial = bool(self.tutorial_check["indicatorValue"])
+        is_raining = bool(self.rain_check["indicatorValue"])
         print("LKP: show_tutorial =", show_tutorial)
         self.panel.destroy()
-        self.on_submit(selection, age, mobility, show_tutorial)
+        self.on_submit(selection, age, mobility, show_tutorial, is_raining)
