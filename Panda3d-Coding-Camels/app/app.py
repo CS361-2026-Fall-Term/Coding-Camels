@@ -164,6 +164,7 @@ class App(ShowBase):
         self.minimap.camera.node().setCameraMask(MINIMAP_CAMERA_MASK)
         self.heatmap = Minimap(self, self.world.terrain, title="Heatmap", origin=(900, 100))
         self.heatmap.camera.node().setCameraMask(HEATMAP_CAMERA_MASK)
+        self.heatmap.add_heatmap_legend()
         self.droneCamera = self.camera
 
     def _setup_drone(self):

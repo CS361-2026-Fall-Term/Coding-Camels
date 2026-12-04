@@ -29,7 +29,7 @@ class HeatmapVisualizer:
         v = max(0.0, min(1.0, val))
         
         if v <= 0.0:
-            return Vec4(0.1, 0.1, 0.2, 0.3)  # Inspected / Zeroed out (dark blue/gray)
+            return Vec4(0.5, 0.5, 0.5, 0.65)  # No remaining probability
         
         # Color gradient stops: Blue (0.0) -> Cyan (0.25) -> Green (0.5) -> Yellow (0.75) -> Red (1.0)
         if v < 0.25:

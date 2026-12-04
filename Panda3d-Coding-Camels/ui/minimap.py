@@ -2,7 +2,7 @@ from panda3d.core import (
     WindowProperties, OrthographicLens, NodePath, Camera, PGTop,
     Point2, Point3, Vec3, Plane, MouseWatcher,
     Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat,
-    GeomVertexWriter,
+    GeomVertexWriter, CardMaker, TextNode,
 )
 
 class Minimap:
@@ -67,6 +67,70 @@ class Minimap:
     def update_drone_marker(self, drone):
         self._drone_marker.setPos(drone.node.getPos(self.base.render))
         self._drone_marker.setH(drone.node.getH(self.base.render))
+
+    def add_heatmap_legend(self):
+        """Draw a probability color key in this window's private 2D overlay."""
+        legend = self.aspect2d.attachNewNode("heatmap-legend")
+        x_left, x_right = 0.91, 0.97
+        z_bottom, z_top = -0.52, 0.52
+        segment_count = 40
+
+        title = TextNode("heatmap-legend-title")
+        title.setText("Key:")
+        title.setAlign(TextNode.ALeft)
+        title.setTextColor(1, 1, 1, 1)
+        title_node = legend.attachNewNode(title)
+        title_node.setScale(0.065)
+        title_node.setPos(x_left, 0, z_top + 0.06)
+
+        # Reuse the heatmap's blue -> cyan -> green -> yellow -> red scale.
+        def gradient_color(value):
+            if value < 0.25:
+                t = value / 0.25
+                return (0.0, t, 1.0)
+            if value < 0.5:
+                t = (value - 0.25) / 0.25
+                return (0.0, 1.0, 1.0 - t)
+            if value < 0.75:
+                t = (value - 0.5) / 0.25
+                return (t, 1.0, 0.0)
+            t = (value - 0.75) / 0.25
+            return (1.0, 1.0 - t, 0.0)
+
+        for index in range(segment_count):
+            low = index / segment_count
+            high = (index + 1) / segment_count
+            card = CardMaker(f"heatmap-legend-segment-{index}")
+            card.setFrame(x_left, x_right,
+                          z_bottom + low * (z_top - z_bottom),
+                          z_bottom + high * (z_top - z_bottom))
+            color = gradient_color((low + high) / 2)
+            segment = legend.attachNewNode(card.generate())
+            segment.setColor(*color, 1)
+
+        labels = (("High", z_top), ("Low", z_bottom))
+        for label, z in labels:
+            text = TextNode(f"heatmap-legend-{label.lower()}")
+            text.setText(label)
+            text.setAlign(TextNode.ALeft)
+            text.setTextColor(1, 1, 1, 1)
+            label_node = legend.attachNewNode(text)
+            label_node.setScale(0.065)
+            label_node.setPos(x_right + 0.025, 0, z - 0.02)
+
+        no_prob_z = z_bottom - 0.16
+        card = CardMaker("heatmap-legend-no-probability")
+        card.setFrame(x_left, x_right, no_prob_z, no_prob_z + 0.08)
+        swatch = legend.attachNewNode(card.generate())
+        swatch.setColor(0.5, 0.5, 0.5, 1)
+        text = TextNode("heatmap-legend-none")
+        text.setText("None")
+        text.setAlign(TextNode.ALeft)
+        text.setTextColor(1, 1, 1, 1)
+        label_node = legend.attachNewNode(text)
+        label_node.setScale(0.065)
+        label_node.setPos(x_right + 0.025, 0, no_prob_z + 0.01)
+        self.heatmap_legend = legend
 
 
     def _setup_2d_overlay(self):
