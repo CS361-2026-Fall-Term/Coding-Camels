@@ -151,6 +151,7 @@ class MissionController:
                     self._enqueue_next_cell_sweep()
 
         elif e.kind == "priority_area":
+            self.app.probability_map.prioritize_cells(cells)
             self._priority_cells.update(cells)
 
             # Redirect now, unless we're already sweeping a priority cell.

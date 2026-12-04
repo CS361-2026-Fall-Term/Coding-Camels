@@ -247,6 +247,13 @@ class ProbabilityMap:
             if 0 <= row < len(self.grid) and 0 <= col < len(self.grid[0]):
                 self.grid[row][col] *= factor
 
+    def prioritize_cells(self, cells) -> None:
+        """Raise remaining cells in an operator-prioritized area to max heatmap priority."""
+        for col, row in cells:
+            if (0 <= row < len(self.grid) and 0 <= col < len(self.grid[0])
+                    and self.grid[row][col] > 0.0):
+                self.grid[row][col] = 1.0
+
     def zero_cells(self, cells) -> None:
         for col, row in cells:
             if 0 <= row < len(self.grid) and 0 <= col < len(self.grid[0]):
