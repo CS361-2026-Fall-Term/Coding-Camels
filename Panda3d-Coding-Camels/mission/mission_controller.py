@@ -27,12 +27,12 @@ class MissionState(Enum):
 
 
 class MissionController:
-    def __init__(self, events: EventBus, app):
+    def __init__(self, events: EventBus, app, time_budget: float = MISSION_TIME_BUDGET):
         self.events = events
         self.app = app
         self.state = MissionState.IDLE
         
-        self.time_budget = MISSION_TIME_BUDGET
+        self.time_budget = float(time_budget)
         self.time_elapsed = 0.0
         self.drone_agl = 30.0
         

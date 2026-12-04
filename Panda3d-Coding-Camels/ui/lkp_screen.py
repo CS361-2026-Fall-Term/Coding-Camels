@@ -83,11 +83,33 @@ class LKPScreen:
             command=self.submit,
         )
 
+        self.battery_label = DirectLabel(
+            text="Battery duration (seconds)",
+            text_fg=(0.12, 0.18, 0.24, 1),
+            scale=0.036, pos=(0, 0, -0.47), parent=self.panel,
+        )
+        self.battery_entry = DirectEntry(
+            initialText="600",
+            scale=0.05,
+            pos=(-0.24, 0, -0.56),
+            numLines=1,
+            width=8,
+            frameColor=(1, 1, 1, 1),
+            text_fg=(0.08, 0.12, 0.16, 1),
+            parent=self.panel,
+            command=self.submit,
+        )
+        self.battery_range_label = DirectLabel(
+            text="Accepted range: 10–600 seconds",
+            text_fg=(0.28, 0.34, 0.4, 1),
+            scale=0.029, pos=(0.45, 0, -0.55), parent=self.panel,
+        )
+
         self.tutorial_check = DirectCheckButton(
             text="Show tutorial during simulation",
             text_fg=(0.12, 0.18, 0.24, 1),
             scale=0.045,
-            pos=(0, 0, -0.52),
+            pos=(0, 0, -0.64),
             indicatorValue=0,          # set to 1 to default to checked
             boxPlacement="left",
             boxBorder=0.08,
@@ -99,7 +121,7 @@ class LKPScreen:
             text="Rainy weather (on/off)",
             text_fg=(0.12, 0.18, 0.24, 1),
             scale=0.045,
-            pos=(0, 0, -0.6),
+            pos=(0, 0, -0.71),
             indicatorValue=0,          # set to 1 to default to checked
             boxPlacement="left",
             boxBorder=0.08,
@@ -112,13 +134,13 @@ class LKPScreen:
             text_fg=(1, 1, 1, 1),
             frameColor=(0.12, 0.36, 0.58, 1),
             scale=0.052,
-            pos=(0, 0, -0.68),         
+            pos=(0, 0, -0.79),
             parent=self.panel,
             command=self.submit,
         )
         self.error = DirectLabel(
             text="", text_fg=(0.72, 0.12, 0.12, 1),
-            scale=0.028, pos=(0, 0, -0.77),   
+            scale=0.028, pos=(0, 0, -0.87),
             parent=self.panel,
         )
 
@@ -127,6 +149,7 @@ class LKPScreen:
         selection = None
         age = None
         mobility = None
+        battery_duration = None
 
         try:
             selection = parse_lkp(self.entry.get())
@@ -152,6 +175,13 @@ class LKPScreen:
         except ValueError:
             errors.append("Mobility must be a number from 0 to 1.")
 
+        try:
+            battery_duration = float(self.battery_entry.get())
+            if not 10.0 <= battery_duration <= 600.0:
+                errors.append("Battery duration must be between 10 and 600 seconds.")
+        except ValueError:
+            errors.append("Battery duration must be a number from 10 to 600 seconds.")
+
         self.error["text"] = "\n".join(errors)
         if errors:
             return
@@ -159,4 +189,4 @@ class LKPScreen:
         is_raining = bool(self.rain_check["indicatorValue"])
         print("LKP: show_tutorial =", show_tutorial)
         self.panel.destroy()
-        self.on_submit(selection, age, mobility, show_tutorial, is_raining)
+        self.on_submit(selection, age, mobility, show_tutorial, is_raining, battery_duration)

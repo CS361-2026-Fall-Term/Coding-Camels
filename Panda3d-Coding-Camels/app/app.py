@@ -78,7 +78,7 @@ class App(ShowBase):
         ShowBase.__init__(self)
         self.lkp_screen = LKPScreen(self, self._launch_simulation)
 
-    def _launch_simulation(self, selection, age, mobility_score, show_tutorial=False, is_raining=False):
+    def _launch_simulation(self, selection, age, mobility_score, show_tutorial=False, is_raining=False, battery_duration=600.0):
         self.simulation_started = False
         self.map_selection = selection
         self.person_age = age
@@ -92,7 +92,7 @@ class App(ShowBase):
         self._setup_sensing()
         self._setup_debug()
         self._setup_camera_controller()    # ← after debug, so self.debug exists
-        self.mission = MissionController(self.events, self)
+        self.mission = MissionController(self.events, self, time_budget=battery_duration)
         self.person_mobility_score = mobility_score
         self.show_tutorial = show_tutorial
         self.is_raining = is_raining
