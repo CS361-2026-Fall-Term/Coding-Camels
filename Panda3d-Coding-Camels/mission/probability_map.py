@@ -120,12 +120,27 @@ class ProbabilityMap:
         max_z = max(valid_heights) if valid_heights else 1.0
         z_range = max(1.0, max_z - min_z)
 
-        # Step 4: Compute and Store the 4 Component Grids
+                # Step 4: Compute and Store the 4 Component Grids
         self.terrain_base_grid = np.zeros((length, width))
         self.person_decay_grid = np.zeros((length, width))
         self.road_boost_grid = np.ones((length, width))
         raw_combined_grid = np.zeros((length, width))
         
+        # Find the specific cell index closest to the LKP coordinates
+        closest_r, closest_c = 0, 0
+        min_lkp_dist = float('inf')
+        
+        cell_centers = {}
+        for r in range(length):
+            for c in range(width):
+                cell_center_x = min_bound + (c + 0.5) * cell_width
+                cell_center_y = max_y_bound - (r + 0.5) * cell_height_span
+                cell_centers[(r, c)] = (cell_center_x, cell_center_y)
+                d = np.hypot(cell_center_x - lkp_x, cell_center_y - lkp_y)
+                if d < min_lkp_dist:
+                    min_lkp_dist = d
+                    closest_r, closest_c = r, c
+
         for r in range(length):
             for c in range(width):
                 z, surface_type = cell_surface_map[(r, c)]
@@ -138,12 +153,15 @@ class ProbabilityMap:
                     base_score = max(0.1, 1.0 - (norm_h * 0.8))
                 self.terrain_base_grid[r, c] = base_score
                 
-                # Exponential distance decay from the entered LKP. Age and
-                # mobility set how far this likelihood spreads.
-                cell_center_x = min_bound + (c + 0.5) * cell_width
-                cell_center_y = max_y_bound - (r + 0.5) * cell_height_span
+                # Exponential distance decay from LKP
+                cell_center_x, cell_center_y = cell_centers[(r, c)]
                 dist = np.hypot(cell_center_x - lkp_x, cell_center_y - lkp_y)
                 decay_score = np.exp(-dist / decay_scale)
+                
+                # If this is the closest cell to the LKP (e.g. on a corner/boundary), guarantee peak decay score
+                if r == closest_r and c == closest_c:
+                    decay_score = max(decay_score, 1.0)
+                    
                 self.person_decay_grid[r, c] = decay_score
                 
                 # self.road_boost_grid: Surface multipliers (1.5 for Roads, 1.3 for Buildings, 1.0 for Terrain)
@@ -157,13 +175,14 @@ class ProbabilityMap:
                 # Raw Combined Product
                 raw_combined_grid[r, c] = base_score * decay_score * boost
 
-        # self.grid (Final Probability Grid): Combined product scaled via Min-Max normalization strictly between 0.1 and 1.0
-        raw_min = np.min(raw_combined_grid)
-        raw_max = np.max(raw_combined_grid)
-        raw_range = max(1e-5, raw_max - raw_min)
-        final_probability_grid = 0.1 + 0.9 * ((raw_combined_grid - raw_min) / raw_range)
+        # Relative scaling: peak cell is 1.0 (Red), others decay naturally toward 0.0 (Blue)
+        max_val = np.max(raw_combined_grid)
+        if max_val > 1e-5:
+            final_probability_grid = raw_combined_grid / max_val
+        else:
+            final_probability_grid = raw_combined_grid
 
-                # Store grids as list of lists (or arrays) for seamless compatibility
+        # Store grids as list of lists (or arrays) for seamless compatibility
         self.grid = final_probability_grid.tolist() if hasattr(final_probability_grid, 'tolist') else final_probability_grid
         self.terrain_grid = self.terrain_base_grid.tolist() if hasattr(self.terrain_base_grid, 'tolist') else self.terrain_base_grid
 

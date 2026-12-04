@@ -240,6 +240,7 @@ class App(ShowBase):
     def _setup_debug(self):
         self.debug = DebugController(self.render)
         self.debug.register_object(self.world.person.node)
+        self.debug.attach_person_marker(self.world.person.node, MAIN_CAMERA_MASK)
         self.debug.attach_frustum(
             rig_np=self.camera_sensor.detection_rig,
             lens=self.camera_sensor.detection_lens,
