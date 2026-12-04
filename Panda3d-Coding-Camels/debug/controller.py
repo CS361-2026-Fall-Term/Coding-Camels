@@ -3,6 +3,7 @@ from debug.collision_visuals import CollisionBoxVisual
 from debug.frustum_visual import FrustumVisual
 from debug.ray_visuals import RayVisuals
 from debug.corridor_visual import CorridorVisual
+from debug.person_marker import PersonMarker
 
 class DebugController:
     """Single entry point for debug visualization. Everything is off by default."""
@@ -14,6 +15,7 @@ class DebugController:
         self._frustum_visual = None
         self._ray_visuals = RayVisuals(render)
         self._corridor_visual = None
+        self._person_marker = None
 
     def register_object(self, node):
         """Add a red AABB outline for one scene object."""
@@ -21,6 +23,10 @@ class DebugController:
         self._collision_visuals.append(visual)
         if self.enabled:
             visual.set_visible(True)
+
+    def attach_person_marker(self, person_node, main_camera_mask):
+        """Attach a debug marker for the missing person visible in minimaps."""
+        self._person_marker = PersonMarker(self.render, person_node, main_camera_mask)
 
     def attach_frustum(self, rig_np, lens):
         self._frustum_visual = FrustumVisual(
@@ -60,5 +66,7 @@ class DebugController:
             self._frustum_visual.set_visible(self.enabled)
         if self._corridor_visual is not None:
             self._corridor_visual.set_visible(self.enabled)
+        if self._person_marker is not None:
+            self._person_marker.set_visible(self.enabled)
         self._ray_visuals.set_visible(self.enabled)
         print(f"Debug: {'ON' if self.enabled else 'OFF'}")
