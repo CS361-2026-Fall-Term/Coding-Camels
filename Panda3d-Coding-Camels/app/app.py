@@ -7,6 +7,7 @@ from panda3d.core import (
 
 loadPrcFileData("", "model-cache-dir")
 loadPrcFileData("", "model-cache-textures #f")
+loadPrcFileData("", "assimp-remove-redundant-materials #f")
 
 from app.config import (
     CAMERA_OFFSET,
