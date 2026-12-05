@@ -20,7 +20,7 @@ MISSION_TIME_BUDGET = 600.0
 # ----------------------------------------------------------------------
 # World units above terrain that every snapped waypoint flies at.
 # See world/terrain.py::Terrain.snapped_waypoint.
-CELL_SWEEP_WAYPOINTS_COUNT = 3  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
+CELL_SWEEP_WAYPOINTS_COUNT = 5  # Number of sweep points per axis in a cell (e.g., 5x5 grid)
 SENSOR_RANGE = 60.0  # Fixed sensor / lidar detection range in world units (meters)
 RAIN_SENSOR_RANGE_FACTOR = 0.5  # Reduce sensor detection range by half during rain
 
