@@ -55,7 +55,7 @@ class CameraSensor:
         self._pitch_limit = pitch_limit
         self._fov_min = fov_min
         self._fov_max = fov_max
-        self._pitch_override = False
+        self._pitch_override = None
 
         # Aim state — world-absolute orientation of the sensor.
         self._aim_yaw = app.drone.node.getH(app.render)
@@ -124,6 +124,10 @@ class CameraSensor:
     def set_aiming(self, aiming):
         """Called by the controller each frame based on arrow-key state."""
         self._is_aiming = aiming
+
+    def set_pitch_override(self, pitch):
+        """Force the rig pitch. Pass None to clear and resume normal auto-aim."""
+        self._pitch_override = pitch
 
     @property
     def auto_aim_enabled(self):
@@ -220,6 +224,10 @@ class CameraSensor:
 
         # Pitch bound (absolute): -90 (straight down) to +30 (slightly up).
         self._aim_pitch = max(-90.0, min(30.0, self._aim_pitch))
+
+        if self._pitch_override is not None: 
+            self._aim_pitch = self._pitch_override
+
         self.detection_rig.setHpr(self.app.render, self._aim_yaw, self._aim_pitch, 0)
 
     def _enumerate_candidates(self, world):

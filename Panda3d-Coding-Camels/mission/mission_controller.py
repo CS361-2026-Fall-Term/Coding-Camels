@@ -66,6 +66,7 @@ class MissionController:
         elif self.state == MissionState.AWAITING_CONFIRMATION:
             # Once the drone arrives at the hover waypoint, show the prompt.
             if not self.app.drone.has_waypoints() and not self._prompt_shown:
+                self.app.camera_controller.lock_look_down()
                 self.app.sighting_prompt.show()
                 self._prompt_shown = True
 
@@ -89,6 +90,7 @@ class MissionController:
             return
             
         self.app.sighting_prompt.hide()
+        self.app.camera_controller.release_lock()
         self._prompt_shown = False
         self._complete("found")
 

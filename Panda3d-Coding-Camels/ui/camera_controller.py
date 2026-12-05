@@ -36,6 +36,7 @@ class CameraController:
         self.debug = debug
         self.terrain = terrain
         self.mode = "chase"
+        self._previous_mode = None
 
         self._keys = {
             "yaw_left": False, "yaw_right": False,
@@ -137,6 +138,22 @@ class CameraController:
         else:
             self._apply_chase()
         print(f"View: {self.mode}")
+
+    def lock_look_down(self):
+        """Force a top-down sensor view. Called when the drone arrives above
+        the person. Switches to sensor mode if not already there. Restores
+        the previous mode when release_lock() is called."""
+        self._previous_mode = self.mode
+        if self.mode != "sensor":
+            self._apply_sensor()
+        self.camera_sensor.set_pitch_override(-90.0)
+
+    def release_lock(self):
+        """Clear the pitch override and restore the previous view mode."""
+        self.camera_sensor.set_pitch_override(None)
+        if self._previous_mode == "chase" and self.mode == "sensor":
+            self._apply_chase()
+        self._previous_mode = None
 
     def _apply_chase(self):
         self.mode = "chase"
