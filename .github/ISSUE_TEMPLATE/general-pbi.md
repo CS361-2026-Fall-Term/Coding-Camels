@@ -2,7 +2,7 @@
 name: General PBI
 about: Based on course recommendation
 title: "(PBI-#) <verb> <thing to be verbed>"
-labels: ''
+labels: UAT
 assignees: ''
 
 ---
